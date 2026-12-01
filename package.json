@@ -1,18 +1,18 @@
 {
   "name": "w-web-sso",
-  "version": "1.1.83",
+  "version": "1.1.84",
   "main": "dist/w-web-sso.umd.js",
   "dependencies": {
     "json5": "^2.2.3",
-    "w-aggrid-vue": "^2.1.65",
-    "w-component-vue": "^2.5.83",
-    "w-data-collector": "^1.0.93",
-    "w-echarts-vue": "^1.0.63",
-    "w-email": "^1.1.56",
-    "w-serv-hapi": "^1.1.63",
-    "w-serv-orm": "^1.1.71",
-    "w-syslog": "^1.0.82",
-    "wsemi": "^1.9.91"
+    "w-aggrid-vue": "^2.1.66",
+    "w-component-vue": "^2.5.84",
+    "w-data-collector": "^1.0.94",
+    "w-echarts-vue": "^1.0.64",
+    "w-email": "^1.1.57",
+    "w-serv-hapi": "^1.1.64",
+    "w-serv-orm": "^1.1.72",
+    "w-syslog": "^1.0.83",
+    "wsemi": "^1.9.92"
   },
   "devDependencies": {
     "@vue/cli-plugin-babel": "^5.0.8",
@@ -27,10 +27,10 @@
     "eslint-plugin-vue": "^9.10.0",
     "vue": "^2.7.16",
     "vuex": "^3.6.2",
-    "w-orm-lmdb": "^1.0.98",
+    "w-orm-lmdb": "^1.0.99",
     "w-package-tools": "^1.1.33",
-    "w-package-tools-e2e": "^1.0.68",
-    "w-screenctl": "^1.0.78"
+    "w-package-tools-e2e": "^1.0.69",
+    "w-screenctl": "^1.0.79"
   },
   "scripts": {
     "serve": "vue-cli-service serve",
