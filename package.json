@@ -1,6 +1,6 @@
 {
   "name": "w-web-sso",
-  "version": "1.1.91",
+  "version": "1.1.92",
   "main": "dist/w-web-sso.umd.js",
   "dependencies": {
     "json5": "^2.2.3",
@@ -11,7 +11,7 @@
     "w-email": "^1.1.62",
     "w-serv-hapi": "^1.1.70",
     "w-serv-orm": "^1.1.78",
-    "w-syslog": "^1.0.89",
+    "w-syslog": "^1.0.90",
     "wsemi": "^1.9.104"
   },
   "devDependencies": {
@@ -29,7 +29,7 @@
     "vuex": "^3.6.2",
     "w-orm-lmdb": "^1.0.104",
     "w-package-tools": "^1.1.35",
-    "w-package-tools-e2e": "^1.0.75",
+    "w-package-tools-e2e": "^1.0.76",
     "w-screenctl": "^1.0.87"
   },
   "scripts": {
