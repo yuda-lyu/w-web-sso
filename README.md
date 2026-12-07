@@ -8,8 +8,65 @@ A web service for SSO.
 [![npm download](https://img.shields.io/npm/dm/w-web-sso.svg)](https://npmjs.org/package/w-web-sso) 
 [![jsdelivr download](https://img.shields.io/jsdelivr/npm/hm/w-web-sso.svg)](https://www.jsdelivr.com/package/npm/w-web-sso)
 
-## Documentation
-To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-web-sso/WWebSso.html).
+## 定位
+提供使用者登入、帳號後台與權杖查驗之單一登入(SSO)網站服務
+
+## 何時用 / 不適用
+- 適用:多個系統要共用一套帳號與登入頁(登入、自助註冊與 email 驗證、變更密碼);登入後轉往後台為各使用者設定之網址(呼叫端不能指定返回網址),忘記密碼由管理者代為重設(無自助重設)
+- 適用:外部系統要以權杖查驗使用者身分或讀使用者資料(HTTP API;Node.js 伺服端可用 `src/getUserByToken.mjs`、`src/getUserByUserId.mjs`、`src/getUsersByToken.mjs`);呼叫端須持有 SSO 後台建立之應用系統金鑰(系統服務用途,或綁系統管理者之使用者用途)
+- 適用:要於後台管理使用者、應用系統金鑰與 IP 清單,並查看統計
+- 不適用:不管理各系統內之功能權限(權限群組、權限標的),請用 w-web-perm
+- 不適用:不是 OAuth 2.0、OpenID Connect 或 SAML 之身分提供者,外部系統以本套件自有之 HTTP API 查驗權杖
+
+## API 一覽
+<!-- wpt:api:start files=../server/WWebSso.mjs,getUserByToken.mjs,getUserByUserId.mjs,getUsersByToken.mjs -->
+
+| 名稱 | 參數 | 說明 |
+| --- | --- | --- |
+| WWebSso | WOrm, url, db, [pathSettings], [optExt], [optExt.serverPort], [optExt.useCheckUser], [optExt.getUserById], [optExt.useExcludeWhenNotAdmin], [optExt.webName], [optExt.webDescription], [optExt.webLogo], [optExt.webBackgoundGradientColors], [optExt.webKey], [optExt.salt], [optExt.minExpired], [optExt.minForAccountLoginFailed], [optExt.numForAccountLoginFailed], [optExt.minBlockForAccountLoginFailed], [optExt.minForTokenCallApi], [optExt.numForTokenCallApi], [optExt.minBlockForTokenCallApi], [optExt.minForIpCallApi], [optExt.numForIpCallApi], [optExt.minBlockForIpCallApi], [optExt.userLogo], [optExt.subfolder], [optExt.mappingBy], [optExt.kpLangExt], [optExt.logFd], [optExt.logInterval], [optExt.logNumKeep], [optExt.emSrcEmail], [optExt.emSrcPW], [optExt.emSrcHost], [optExt.emSrcPort], [optExt.allowUserRegistration], [optExt.siteUrl], [optExt.verifyBaseUrl], [optExt.passwordPolicy], [optExt.cleanKpIpCallApiForIps], [optExt.cleanKpIpCallApiForToken], [optExt.cleanKpAccountLoginFailedForIps], [optExt.cleanKpAccountLoginFailedForToken], [optExt.pathTemplate], [optExt.chpwEmTitle], [optExt.chpwEmContent], [optExt.regVerifyEmTitle], [optExt.regVerifyEmContent], [optExt.resetPwEmTitle], [optExt.resetPwEmContent], [optExt.userRegistrationVerifySuccess], [optExt.verifyEmailAlreadyVerified], [optExt.verifyEmailInvalidToken], [optExt.verifyEmailFailed], [optExt.verifyEmailResultContent] | WWebSso 單一登入(SSO)伺服器 |
+
+<!-- wpt:api:end -->
+
+## Installation
+
+### Using npm(ES6 module):
+```alias
+npm i w-web-sso
+```
+
+#### Example for server:
+> **Link:** [[dev source code](https://github.com/yuda-lyu/w-web-sso/blob/master/srv.mjs)]
+```alias
+
+```
+
+## 用法
+最小範例:於自己的專案根目錄存成 `.mjs` 並以 Node.js 執行。需另安裝資料庫轉接器 `npm i w-orm-lmdb`,並把 `node_modules/w-web-sso/settings.json` 複製到專案根目錄後依部署修改(`salt` 等範例值正式環境必改);前端檔由 `./node_modules/w-web-sso/dist` 供應,故須在專案根目錄執行。新建之資料庫沒有任何帳號,自助註冊者不是系統管理者,首位系統管理者須由部署方自行寫入資料庫。
+
+```js
+import WOrm from 'w-orm-lmdb/src/WOrmLmdb.mjs'
+import getDiagShape from 'wsemi/src/getDiagShape.mjs'
+import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
+import WWebSso from 'w-web-sso/dist/w-web-sso.umd.js'
+import getUserByToken from 'w-web-sso/src/getUserByToken.mjs'
+
+//WWebSso(WOrm, 資料庫連線字串, 資料庫名稱, 設定檔路徑, 覆寫設定)
+let inst = WWebSso(WOrm, './db', 'wsso', './settings.json', { serverPort: 11007 })
+inst.on('error', (err) => {
+    console.log('error', getDiagBriefErr(err)) //只印錯誤類別, 不印訊息與內容
+})
+await inst.ready()
+
+//外部系統(伺服端)查驗權杖: 第2引數為呼叫端系統持有之應用系統金鑰(由 SSO 後台建立), 第3引數為待查驗之使用者權杖; 失敗一律 reject 固定鍵
+let url = 'http://localhost:11007/api/getSsoUserInfor?token={sysToken}&key=token&value={token}'
+await getUserByToken(url, 'your-app-token', 'token-to-verify')
+    .then((user) => console.log('verified', getDiagShape(user))) //診斷輸出只印形狀, 不印使用者資料
+    .catch((err) => console.log('rejected', getDiagBriefErr(err)))
+//=> rejected { errType: 'string' } (新資料庫尚無此金鑰, err 為固定鍵 cannotGetUserDataByUrl)
+
+//伺服器持續服務, 登入頁為 http://localhost:11007/
+//inst.stop() 只停 HTTP 服務, 不停背景計時器與資料庫連線, 要結束行程須另行 process.exit()
+```
 
 ## Security: token 入口與呼叫者(2026-10-24)
 
@@ -318,15 +375,5 @@ To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-
 
 **Database (資料契約, 1.0.5x 起之破壞性變更)**: 密碼雜湊改為 `scrypt:{saltHex}:{hashHex}` 自描述格式且**不相容舊格式**，並新增 `timeVerified` 必填欄位（為空視為未完成信箱驗證、拒絕登入）。舊 DB 之使用者（含 admin）升級後將全數無法登入——請重建 DB 並重匯入使用者資料（以新版 `hashPassword` 產生密碼並補 `timeVerified`），或自行撰寫一次性遷移（重設密碼＋補 `timeVerified`＋可標 `isForceChangePw='y'` 要求使用者改密）。
 
-## Installation
-
-### Using npm(ES6 module):
-```alias
-npm i w-web-sso
-```
-
-#### Example for server:
-> **Link:** [[dev source code](https://github.com/yuda-lyu/w-web-sso/blob/master/srv.mjs)]
-```alias
-
-```
+## Documentation
+To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-web-sso/WWebSso.html).
