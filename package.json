@@ -1,19 +1,19 @@
 {
   "name": "w-web-sso",
-  "version": "1.1.95",
+  "version": "1.1.96",
   "description": "提供使用者登入、帳號後台與權杖查驗之單一登入(SSO)網站服務",
   "main": "dist/w-web-sso.umd.js",
   "dependencies": {
     "json5": "^2.2.3",
-    "w-aggrid-vue": "^2.1.73",
-    "w-component-vue": "^2.5.93",
-    "w-data-collector": "^1.0.101",
-    "w-echarts-vue": "^1.0.71",
-    "w-email": "^1.1.65",
-    "w-serv-hapi": "^1.1.72",
-    "w-serv-orm": "^1.1.80",
-    "w-syslog": "^1.0.92",
-    "wsemi": "^1.9.107"
+    "w-aggrid-vue": "^2.1.74",
+    "w-component-vue": "^2.5.94",
+    "w-data-collector": "^1.0.102",
+    "w-echarts-vue": "^1.0.72",
+    "w-email": "^1.1.67",
+    "w-serv-hapi": "^1.1.73",
+    "w-serv-orm": "^1.1.81",
+    "w-syslog": "^1.0.93",
+    "wsemi": "^1.9.108"
   },
   "devDependencies": {
     "@vue/cli-plugin-babel": "^5.0.8",
@@ -28,10 +28,10 @@
     "eslint-plugin-vue": "^9.10.0",
     "vue": "^2.7.16",
     "vuex": "^3.6.2",
-    "w-orm-lmdb": "^1.0.106",
-    "w-package-tools": "^1.1.37",
-    "w-package-tools-e2e": "^1.0.78",
-    "w-screenctl": "^1.0.89"
+    "w-orm-lmdb": "^1.0.107",
+    "w-package-tools": "^1.1.39",
+    "w-package-tools-e2e": "^1.0.79",
+    "w-screenctl": "^1.0.90"
   },
   "scripts": {
     "serve": "vue-cli-service serve",
