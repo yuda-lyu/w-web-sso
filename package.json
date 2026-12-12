@@ -1,16 +1,16 @@
 {
   "name": "w-web-sso",
-  "version": "1.1.102",
+  "version": "1.1.103",
   "description": "提供使用者登入、帳號後台與權杖查驗之單一登入(SSO)網站服務",
   "main": "dist/w-web-sso.umd.js",
   "dependencies": {
     "json5": "^2.2.3",
-    "w-aggrid-vue": "^2.1.79",
+    "w-aggrid-vue": "^2.1.80",
     "w-component-vue": "^2.5.99",
     "w-data-collector": "^1.0.106",
     "w-echarts-vue": "^1.0.77",
     "w-email": "^1.1.72",
-    "w-serv-hapi": "^1.1.80",
+    "w-serv-hapi": "^1.1.81",
     "w-serv-orm": "^1.1.86",
     "w-syslog": "^1.0.101",
     "wsemi": "^1.9.112"
@@ -30,7 +30,7 @@
     "vuex": "^3.6.2",
     "w-orm-lmdb": "^1.0.113",
     "w-package-tools": "^1.1.40",
-    "w-package-tools-e2e": "^1.0.84",
+    "w-package-tools-e2e": "^1.0.85",
     "w-screenctl": "^1.0.96"
   },
   "scripts": {
