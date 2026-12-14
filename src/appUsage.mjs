@@ -1,6 +1,7 @@
 import get from 'lodash-es/get.js'
 import isestr from 'wsemi/src/isestr.mjs'
 import istimemsTZ from 'wsemi/src/istimemsTZ.mjs'
+import timeTZ2ms from 'wsemi/src/timeTZ2ms.mjs'
 
 
 //應用系統金鑰(app token, tokens.isApp='y')之用途 (ADR-095; 前後端共用)
@@ -74,9 +75,11 @@ function classifyLegacyAppToken(tk, tn) {
     }
     let timeEnd = get(tk, 'timeEnd', '')
     if (istimemsTZ(timeEnd) && tn < timeEnd) {
-        let a = Date.parse(tn)
-        let b = Date.parse(timeEnd)
-        if (Number.isFinite(a) && Number.isFinite(b) && a < b) {
+        //時刻比較經 wsemi timeTZ2ms(只收帶時區之時間字串, 其餘回 null): 伺服器產生之 tn(ot().format('YYYY-MM-DDTHH:mm:ss.SSSZ'))與已過 istimemsTZ 之 timeEnd 皆帶時區, 兩者與 Date.parse 逐值相同(2670 組探測);
+        //不帶時區之 tn 無法定出時刻 → 從嚴為已失效(Date.parse 對其以本機時區解讀, 結果隨執行環境而變)
+        let a = timeTZ2ms(tn)
+        let b = timeTZ2ms(timeEnd)
+        if (a !== null && b !== null && a < b) {
             return 'system'
         }
     }

@@ -7,11 +7,12 @@ import size from 'lodash-es/size.js'
 import keys from 'lodash-es/keys.js'
 import filter from 'lodash-es/filter.js'
 import isEqual from 'lodash-es/isEqual.js'
-import isPlainObject from 'lodash-es/isPlainObject.js'
 import { BASELINE_REJECT, digestRow, compareBaseline, isBaselineValid, pickWriteRow, getRejectKey } from 'w-serv-orm/src/baseline.mjs'
 import genIDSeq from 'wsemi/src/genIDSeq.mjs'
 import iseobj from 'wsemi/src/iseobj.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
+import isEmail from 'wsemi/src/isEmail.mjs'
+import isPlainObj from 'wsemi/src/isPlainObj.mjs'
 import ispint from 'wsemi/src/ispint.mjs'
 import isearr from 'wsemi/src/isearr.mjs'
 import isarr from 'wsemi/src/isarr.mjs'
@@ -111,7 +112,7 @@ function parseSaveOpt(woName, clientOpt) {
     if (clientOpt === undefined) {
         return {}
     }
-    if (!isPlainObject(clientOpt)) {
+    if (!isPlainObj(clientOpt)) {
         return bad
     }
     let allow = woName === 'tokens' ? ['baseline', 'baselineSession'] : ['baseline']
@@ -141,6 +142,9 @@ let maxKeyBytes = 1978
 
 //htmlEscape: email body 內所有 placeholder 值套用, 防使用者可控欄位 (name / account 等)
 //把 < > & " ' 注入驗證信 HTML. URL 類值 (verifyUrl) escape 後 & → &amp; 於 href 屬性內仍為合法寫法.
+//不改用 wsemi htmlEncode(自寫版刻意保留, SS5 判定): ①單引號輸出 &#39;(HTML 4 即有之數值參照, 各郵件用戶端含 Outlook(Word 排版引擎)皆認得),
+//htmlEncode 之具名參照模式輸出 &apos;(HTML 4 未定義, 僅 XML / HTML5 有, 舊式郵件用戶端會原樣顯示 &apos;), 且反引號另轉 &grave;; ②非字串值(數字、undefined、null)本函數轉字串或空字串, htmlEncode 對非字串一律回 ''(數字 123 會消失);
+//③已有逐字釘住 &#39; 之測試(unit-emailRender 等)
 function htmlEscape(s) {
     if (typeof s !== 'string') {
         s = (s === undefined || s === null) ? '' : String(s)
@@ -156,7 +160,9 @@ function htmlEscape(s) {
 
 //timing-safe hash compare: 防 password / token hash 比對之 timing side-channel attack.
 //hashPassword 產出固定長度字串, 但仍加長度檢查防呆 (DB 紀錄損壞 / 空字串等邊界).
-function timingSafePasswordEqual(a, b) {
+//亦供 WWebSso 比對維運 API 之識別 token(cleanKpIpCallApiForToken / cleanKpAccountLoginFailedForToken)與請求端所附 token: 兩者皆須為字串, 否則 false;
+//長度不同直接 false(只洩漏長度, 不洩漏內容, 為 crypto.timingSafeEqual 要求等長之固有限制)
+export function timingSafePasswordEqual(a, b) {
     if (typeof a !== 'string' || typeof b !== 'string') return false
     let bufA = Buffer.from(a)
     let bufB = Buffer.from(b)
@@ -1121,7 +1127,11 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
 
         //email
         let email = get(data, 'email', '')
-        if (!isestr(email) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        //email 格式一律經 wsemi isEmail: 全長 ≤254、@ 之前 ≤64、dot-atom、至少一層主機名標籤加 2 碼以上之頂級網域, 對任意長度之輸入皆為線性時間(長度上限先擋);
+        //原自寫正則 /^[^\s@]+@[^\s@]+\.[^\s@]+$/ 之分隔符可省略, 對 'a@' 接大量 '.' 再接空白之輸入為二次方回溯(1 MB 約 7.6 分鐘, 阻塞事件迴圈), 且放行 a@b..c、a@b.c(單碼頂級網域)與超長輸入
+        //含 HTML 標記且長 ≤254 者(clearXSS 會改寫, 如 '<x>@example.com')不在此判格式: 沿用其後 htmlMarkupNotAllowed 之回應鍵(ADR-081, 與 account / name 同一個鍵; isEmail 對其會先回格式錯誤而改變既有回應鍵);
+        //該類輸入仍必被其後之 clearXSS 檢查拒絕(其間之檢查皆無副作用), 不會進入唯一性檢查與寫入; 長 >254 者(isEmail 之全長上限)先擋, 使 clearXSS 只作用於有界輸入
+        if (!isestr(email) || (!isEmail(email) && (email.length > 254 || clearXSS(email) === email))) {
             return Promise.reject('userRegistrationEmailFormatInvalid')
         }
 
@@ -1212,7 +1222,7 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
                 //remap setWithFree 之 'key in use' reject → 業務語意之 i18n 訊息.
                 //其他 reject (select unique check 之 'account/email already exists', insert 失敗之 userRegistrationFailed 等)
                 //原樣 bubble.
-                let errMsg = (err && typeof err === 'string') ? err : (err && err.message) || String(err)
+                let errMsg = getErrorMessage(err) || 'unknown error' //getErrorMessage 永不拋錯(含無 message 之 Error、null、物件), 無資訊時回 '' 而改用固定字串
                 if (errMsg.includes(keyAccount)) {
                     return Promise.reject('userRegistrationAccountExists')
                 }
@@ -1435,7 +1445,11 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
             })
         }
         catch (err) {
-            keyErr = err.message
+            //isUserPw 於密碼不合政策時拋帶 key 之 Error; 拋出物無 message(非 Error、空訊息)原寫法 err.message 為 undefined / '' 而被當成通過(fail-open),
+            //改以 getErrorMessage 取訊息; 訊息須為 isUserPw 之政策鍵形式(key 開頭之英數字, 例 keyLimCommonPassword), 其餘(無訊息、字串拋出、內部錯誤之文字)
+            //一律歸為固定 key keyInvalidPassword(內建語系有此鍵): 使無法判讀之拋錯視為不通過(fail-closed), 且不把內部錯誤文字經 key 回給前端(K9)
+            let km = getErrorMessage(err)
+            keyErr = /^key[A-Za-z0-9]+$/.test(km) ? km : 'keyInvalidPassword'
             // console.log('keyErr', keyErr)
         }
 
@@ -2893,7 +2907,7 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
         let operatorId = get(opt, 'operatorId', '')
 
         //data
-        if (!isPlainObject(data)) {
+        if (!isPlainObj(data)) {
             return Promise.reject('tokenAppUsageInvalid')
         }
 

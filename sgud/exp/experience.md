@@ -362,3 +362,16 @@
 - **變異腳本錨點與換行**: 本套件 `server/*.mjs` 與部分 `.vue` 為 CRLF, 錨點含 `\n` 者於 CRLF 檔命中 0 次(腳本依規則報「錨點不符」而中止, 設計正確); 寫錨點時依檔之換行格式, 或錨點不含換行(單行運算式). `--only` 以名稱前綴比對, `S1` 會誤含 `S10`, 續跑時改傳完整 id.
 - **`tar -C` 與含中文之 Windows 絕對路徑**: 解壓 `git archive` 輸出時 `tar -C <絕對路徑>` 於路徑含非 ASCII 時失敗(`Cannot open`), 改 `cwd` 設專案根、`-C` 給相對路徑.
 - **eslint 比對 HEAD 版**: 把 HEAD 檔解到另一目錄再跑會因設定解析不同而每檔多報 1 筆假錯; 改以 `git show HEAD:<檔>` 經 `--stdin --stdin-filename <檔>` 餵 eslint, 沿用專案設定, 前後逐檔筆數才可比(本輪現 55＝HEAD 55, 新增 0).
+
+
+## 2026-12-14 ss1165: 輸入參數檢測收斂(opt 讀取、serverPort／數值鍵、註冊 email、秘密值比對、錯誤文字; ADR-110, R-OPT-01～05)
+
+- **正規式 DoS 要以「可達性＋酬載上限鏈＋實測外推」報告**: 修前 email 正規式對 `'a@'` 接 n 個 `.` 再接空白為二次方(n = 2500 → 80000 實測 2.8 ms → 2978 ms, 倍增比 4.1; 擬合 k ≈ 4.65e-7 ms／n²); 1 MB 實測 457 秒(外推 465 秒), 100 MB 外推逾 50 天. 可達性查「入口開關」(僅 `allowUserRegistration=true`)與「請求大小上限鏈」(通訊層預設 100 MB, 本套件未覆寫). 外推值與實測值要分開寫, 文件中之「實測」只指真跑過者.
+- **`getOptReader` 之 `tag`／`desc`／`defDesc` 只出現在 `opt.debug === true` 之警告文字**, 行為測試觀察不到, 變異(改 tag 或描述)全數存活; 補一案以 `debug: true` 加 `funLog` 收警告, 逐字比對 `[tag] invalid opt.key: must be <desc>, using default <defDesc>` 與 `{ fn, reason, key }`, 並斷言不含傳入之值. 同類: 讀取後無下游使用者之鍵(如 `mappingBy`)之變異只能判等價, 不補案.
+- **預設值只流向下游內部參數時, 行為測試觀察不到**(建構階段拋 WOrm 替身即止): 以原始碼逐鍵比對「程式讀取處之預設」「JSDoc 載明之預設」「決策表」三者(`unit-optStrict` NK-D), 否則「預設值改變」之變異全數存活. 比對以正則取讀取處並斷言恰 1 處.
+- **y/n 旗標之變異要逐鍵給無效值**: 測試只對七鍵之一部分給無效值(其餘給有效值)時, 其餘鍵改回 lodash `get` 仍綠; 每鍵各給一種無效型別(大小寫、布林、數字、陣列、非 y/n 字串), 另一組全給 `'y'` 驗保留.
+- **秘密值比對改 timing-safe 後, 輸出與 `===` 完全相同**: 變異(`return a === b`)只能於呼叫點觀察; 暫換 `crypto.timingSafeEqual` 為記錄用替身(預設匯入之 crypto 物件於呼叫時取用), 替身回傳值決定結果, 斷言「等長才呼叫、不等長與非字串不呼叫」, 結束必還原.
+- **取錯誤文字**: wsemi `getErrorMessage` 永不拋錯, 字串回自身、有 `message` 之物回其訊息、無 `message` 之物件回 JSON 文字、空訊息或 `undefined` 回 `''`(呼叫端補固定字串). 舊 `err.message || String(err)` 對 `null` 原型物件於 catch 內再拋 `TypeError`; 對字串拋出物 `err.message` 為 `undefined`. 變異「固定字串改空字串」為等價(取得之字串只被 `.includes(<非空鍵>)` 消費), 以 ERRMSG 案守住真缺陷類.
+- **server/ 之變異與 mutcheck**: 主控 mutcheck 只動 `src/`; `server/` 以鏡像樹(含 db／log 夾之複本, 不得讀其內之 `.env`)加手動變異執行器(錨點恰出現一次、單檔單處、每次跑完以 sha256 回驗還原、只跑指定測試檔、以新增紅案判殺); `quiet-run --lock` 之鎖在執行器跑完前不放, 期間其他測試須直接起 mocha(不經鎖)。lint 改寫程式碼文字(如雙引號改反引號)後, 變異錨點須同步更新, 以唯讀之錨點檢查腳本先掃一遍; 鏡像於每次啟動時自實際根同步, 故改實際檔不影響進行中之批次.
+- **以變異批次驗修正前提**: 本輪首批 93 個手動變異擊殺 73, 存活與無效 20 個之處置: 10 個預設值(補 NK-D)、3 個 y/n 旗標(測試對其餘旗標只給有效值, 補逐鍵無效值)、`timingSafePasswordEqual`(補 TC-8)、`checkUserPassword` 取訊息(補字串拋出物案)、`kpfun-error`(原挑錯測試檔, 改含 `api-ormdiag` 並加類別前綴斷言)、5 個錨點因 lint 改字而無效(更新錨點重跑)、3 個等價(`mappingBy` 預設與讀取、`logNumKeep` 之 `Number()` 與 w-syslog 自身轉值重複、`createUser` 退路字串).
+- **eslint 規則 `quotes`(template literal 偏好)**: 描述字串含單引號時, 本庫風格為反引號字串(`` `'y' or 'n'` ``), 不用雙引號; 新增程式碼寫完先跑 eslint, 避免整批改寫後才補; 比對 HEAD 版以 `git show HEAD:<檔> | npx eslint --stdin --stdin-filename <檔>`(見上條).

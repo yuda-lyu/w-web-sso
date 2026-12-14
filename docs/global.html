@@ -29,7 +29,7 @@
 <nav >
     
     
-    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="WWebSso.html">WWebSso</a></li></ul><h3>Global</h3><ul><li><a href="global.html#calcUsageSummary">calcUsageSummary</a></li><li><a href="global.html#convertUser">convertUser</a></li><li><a href="global.html#createLockSave">createLockSave</a></li><li><a href="global.html#fetchSsoMsg">fetchSsoMsg</a></li><li><a href="global.html#getFreqVal">getFreqVal</a></li><li><a href="global.html#getIgnoredOrmKeys">getIgnoredOrmKeys</a></li><li><a href="global.html#groupFreq">groupFreq</a></li><li><a href="global.html#guardOrm">guardOrm</a></li><li><a href="global.html#httpGetJson">httpGetJson</a></li><li><a href="global.html#maskUrl">maskUrl</a></li><li><a href="global.html#ormWrite">ormWrite</a></li><li><a href="global.html#parseTimeLength">parseTimeLength</a></li><li><a href="global.html#resolveShellWorker">resolveShellWorker</a></li><li><a href="global.html#submitGuard">submitGuard</a></li><li><a href="global.html#sumFreqVal">sumFreqVal</a></li><li><a href="global.html#wrapTimer">wrapTimer</a></li></ul>
+    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="WWebSso.html">WWebSso</a></li></ul><h3>Global</h3><ul><li><a href="global.html#calcUsageSummary">calcUsageSummary</a></li><li><a href="global.html#convertUser">convertUser</a></li><li><a href="global.html#createLockSave">createLockSave</a></li><li><a href="global.html#fetchSsoMsg">fetchSsoMsg</a></li><li><a href="global.html#getFreqVal">getFreqVal</a></li><li><a href="global.html#getIgnoredOrmKeys">getIgnoredOrmKeys</a></li><li><a href="global.html#groupFreq">groupFreq</a></li><li><a href="global.html#guardOrm">guardOrm</a></li><li><a href="global.html#httpGetJson">httpGetJson</a></li><li><a href="global.html#maskUrl">maskUrl</a></li><li><a href="global.html#mergeOpt">mergeOpt</a></li><li><a href="global.html#ormWrite">ormWrite</a></li><li><a href="global.html#parseTimeLength">parseTimeLength</a></li><li><a href="global.html#readOpt">readOpt</a></li><li><a href="global.html#resolveShellWorker">resolveShellWorker</a></li><li><a href="global.html#submitGuard">submitGuard</a></li><li><a href="global.html#sumFreqVal">sumFreqVal</a></li><li><a href="global.html#wrapTimer">wrapTimer</a></li></ul>
     
 </nav>
 
@@ -2242,6 +2242,211 @@ console.log(groupFreq(arr, 4, ['1.2.3.4'])[0].data['1.2.3.4'])
 
     
 
+    <h4 class="name" id="mergeOpt"><span class="type-signature"></span>mergeOpt<span class="signature">(settings, optExt<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Object}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>疊合設定檔內容與外部傳入之參數為單一設定物件(外部參數之鍵覆寫設定檔之同名鍵)</p>
+<p>只取各來源之自有可列舉鍵(不讀繼承鍵), 每鍵只取一次值; 取值拋錯之鍵於結果內為「讀取即拋錯」之鍵, 由讀取端(getOptReader)依輸入參數之檢測機制 V11 處置;
+外部參數給了(非 undefined、null)而非一般物件(陣列、函數、原始值、類別實例、Map 等), 或設定檔內容非一般物件時, 原樣回傳該非一般物件,
+由讀取端依 V4 處置(一般之鍵取預設, 嚴格之鍵拋 invalid opt: must be a readable object)</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="server_readOpt.mjs.html">server/readOpt.mjs</a>, <a href="server_readOpt.mjs.html#line58">line 58</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+        <th>Attributes</th>
+        
+
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>settings</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+
+            <td class="description last"><p>輸入設定檔解析後之內容</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>optExt</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+
+            <td class="description last"><p>輸入外部傳入之參數物件</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>回傳疊合後之一般物件, 或原樣回傳之非一般物件</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">Object</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
     <h4 class="name" id="ormWrite"><span class="type-signature type-signature-async">(async) </span>ormWrite<span class="signature">(wo, mode, data, diag<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Promise}</span></h4>
 
     
@@ -2559,7 +2764,7 @@ procOrm 自 w-serv-orm 1.1.7 起已內含此檢查(逐筆失敗即 reject), 經 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="server_staLogs_staLogsCore.mjs.html">server/staLogs/staLogsCore.mjs</a>, <a href="server_staLogs_staLogsCore.mjs.html#line67">line 67</a>
+        <a href="server_staLogs_staLogsCore.mjs.html">server/staLogs/staLogsCore.mjs</a>, <a href="server_staLogs_staLogsCore.mjs.html#line68">line 68</a>
     </li></ul></dd>
     
 
@@ -2689,6 +2894,240 @@ procOrm 自 w-serv-orm 1.1.7 起已內含此檢查(逐筆失敗即 reject), 經 
 |
 
 <span class="param-type">null</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
+    <h4 class="name" id="readOpt"><span class="type-signature"></span>readOpt<span class="signature">(tag, settings, optExt<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Object}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>取得疊合後之設定物件與其讀取函數(rd 為 wsemi getOptReader 之回傳, 嚴格之鍵用 rd.strictInt、rd.strictNum 等, 寬鬆之鍵用 rd、rd.enum 等)</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="server_readOpt.mjs.html">server/readOpt.mjs</a>, <a href="server_readOpt.mjs.html#line87">line 87</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+        <th>Attributes</th>
+        
+
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>tag</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+
+            <td class="description last"><p>輸入警告訊息之前綴字串</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>settings</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+
+            <td class="description last"><p>輸入設定檔解析後之內容</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>optExt</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+
+            <td class="description last"><p>輸入外部傳入之參數物件</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>回傳{ opt, rd }, opt 為疊合結果(mergeOpt), rd 為其讀取函數</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">Object</span>
 
 
 
@@ -3746,7 +4185,7 @@ why: 計時器之 async 回呼 reject 時無人接手, Node 預設即結束行�
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Mon Dec 14 2026 03:37:50 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Mon Dec 14 2026 13:33:25 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

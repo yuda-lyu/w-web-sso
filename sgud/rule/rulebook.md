@@ -15,6 +15,7 @@
 | R-OBJ-ITER-01、R-KEY-01、R-CNT-01 | `rulebook_inputkeys.md` | R-OBJ-ITER-01、R-KEY-01、R-CNT-01 |
 | R-ORM-01、R-VAL-01、R-VAL-02、R-VAL-03、R-ORM-02、R-ORM-03、R-ORM-04 | `rulebook_orm.md` | R-ORM-01、R-VAL-01、R-VAL-02(後台使用者清單 redir 檢查範圍, 2026-10-23 第 116 項)、R-VAL-03(字串替換代入使用者自填文字或隨機值時替換值以函數回傳、站點全集與守護測試 `unit-replaceSites`, 2026-11-12 ds-sso2)、R-ORM-02、R-ORM-03、R-ORM-04(w-serv-orm 診斷輸出導入 srLog 與外來值入口遮罩, 2026-10-28 第 154 項導入; 2026-10-29 第 161 項改依 wsemi 共用模組, ADR-099) |
 | R-ERR-01、R-PKG-01 | `rulebook_runtime.md` | R-ERR-01、R-PKG-01 |
+| R-OPT-01～05 | `rulebook_opt.md` | 輸入參數(opt)檢測(2026-12-14 ss1165 第 1165 項, ADR-110): **R-OPT-01**(對外 opt 一律經 wsemi `getOptReader`; `serverPort`、十個數值鍵、`logNumKeep` 給了而無效即啟動拋錯之逐鍵決策表、`y`／`n` 旗標與 `mappingBy` 列舉、範圍外之內部交接物件、站點全集與盤點指令); **R-OPT-02**(註冊 email 格式一律 wsemi `isEmail`、含標記者維持 `htmlMarkupNotAllowed`); **R-OPT-03**(秘密值比對 timing-safe, 全庫比對站點表); **R-OPT-04**(錯誤文字一律 `getErrorMessage`、`checkUserPassword` fail-closed); **R-OPT-05**(`srEmail` 引數檢測訊息為固定詞彙) |
 | 已知缺口 / 待辦(對照技能 audit)全節 | `rulebook_gaps.md` | 已知缺口 / 待辦(對照技能 audit)全節 |
 | 多人同時編輯(原則 10): 欄位三分類、寫入者全集、寫入契約、現存缺陷、第二波規劃與**實作結果**(V1~V14 對應、缺陷 → 測試、變異驗證、改動範圍 → 測試檔) | `rulebook_concurrency.md` | 2026-10-22 盤點輪(第 111 項 inv01)新增; 2026-10-23 第二波實作輪(sso-run01)補「第二波實作結果」 |
 | 外部匯入(原則 11): R-IMPORT-01(預期功能,未做;第 113 項) | `rulebook_import.md` | 2026-10-22 主控依使用者裁示新增 |

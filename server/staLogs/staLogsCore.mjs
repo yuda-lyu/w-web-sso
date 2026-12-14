@@ -6,6 +6,7 @@ import get from 'lodash-es/get.js'
 import isfun from 'wsemi/src/isfun.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import iseint from 'wsemi/src/iseint.mjs'
+import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import fsTreeFolder from 'wsemi/src/fsTreeFolder.mjs'
 import filterVpfsByWindow from './filterVpfsByWindow.mjs'
 
@@ -324,7 +325,8 @@ async function scanFiles(files, tStartMs, fmt) {
             rs.push({ name: f.name, ok: true, agg })
         }
         catch (err) {
-            rs.push({ name: f.name, ok: false, err: String(get(err, 'message', err)) })
+            //getErrorMessage 永不拋錯(含無 message 之 Error、null、無原型物件; 原 String(...) 對無原型物件會於此 catch 內再拋 TypeError, 使整批掃描中斷而非「單檔失敗不影響其他檔」), 無資訊時回 '' 而改用固定字串
+            rs.push({ name: f.name, ok: false, err: getErrorMessage(err) || 'unknown error' })
         }
     }
     return rs

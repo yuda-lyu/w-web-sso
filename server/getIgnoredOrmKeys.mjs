@@ -1,4 +1,4 @@
-import get from 'lodash-es/get.js'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import checkOptRemoved from 'w-serv-orm/src/checkOptRemoved.mjs'
 
 
@@ -19,9 +19,11 @@ let keysRemoved = ['useCheckUser', 'getUserById', 'useExcludeWhenNotAdmin']
  */
 function getIgnoredOrmKeys(opt = {}) {
     let ignored = []
+    let rd = getOptReader('getIgnoredOrmKeys', opt) //只讀 opt 之自有鍵、每鍵只取一次(V4 / V11); opt 非一般物件時各鍵視為未給
     for (let k of keysRemoved) {
         try {
-            checkOptRemoved({ [k]: get(opt, k) })
+            //上游 checkOptRemoved 以 lodash get 逐鍵取值(會讀繼承鍵), 故交給它之物件取無原型者(只含本鍵之自有屬性): 被汙染之 Object.prototype 上之同名鍵不被讀到, 亦不使其餘兩鍵被誤列
+            checkOptRemoved(Object.assign(Object.create(null), { [k]: rd.read(k) }))
         }
         catch (err) {
             ignored.push(k)

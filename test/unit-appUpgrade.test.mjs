@@ -480,6 +480,46 @@ describe('migrateLegacyAppTokens: 升級遷移 (procCore)', function() {
         }
     })
 
+    it('UP-25 [時刻比較經 wsemi timeTZ2ms] tn 不帶時區(非伺服器產生之形式)一律已失效, 不依本機時區解讀; 帶時區者之判定與另以 Date.UTC 算得之時刻比較逐案相同', function() {
+        let cls = (timeEnd, tn) => classifyLegacyAppToken({ isApp: 'y', timeEnd }, tn)
+        //(1) tn 不帶時區 / 非完整時間: 無法定出時刻 → 從嚴為已失效. 舊寫法 Date.parse 對不帶時區之字串以「本機時區」解讀(結果隨執行環境而變);
+        //  timeEnd 取遠未來之 +08:00 時間, 使舊寫法於任一本機時區皆判可用(字串序居前、時刻上亦居前), 修後為 retired
+        let FUTURE = '2099-01-01T00:00:00.000+08:00'
+        for (let tn of ['2026-10-24T12:00:00.000', '2026-10-24T12:00:00', '2026-10-24', '', undefined, null]) {
+            assert.strictEqual(cls(FUTURE, tn), 'retired', `tn=${JSON.stringify(tn)}`)
+        }
+        //(2) 帶時區: 判定 = 「字串序居前」且「時刻居前」(從嚴, 見 UP-23); 時刻以 Date.UTC 與偏移分鐘另算(不經 Date.parse / timeTZ2ms)
+        let instant = (s) => {
+            let m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})\.(\d{3})(Z|([+-])(\d{2}):(\d{2}))$/.exec(s)
+            let off = m[8] === 'Z' ? 0 : (m[9] === '-' ? -1 : 1) * (Number(m[10]) * 60 + Number(m[11]))
+            return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6]), Number(m[7])) - off * 60000
+        }
+        let tns = ['2026-10-24T12:00:00.000+08:00', '2026-10-24T04:00:00.000+00:00', '2026-10-23T23:00:00.000-05:00']
+        let ends = []
+        for (let off of ['Z', '+00:00', '+08:00', '-05:30', '+14:00', '-12:00', '+23:59']) {
+            for (let hh of ['2026-10-23T10:00:00.000', '2026-10-24T03:59:59.999', '2026-10-24T04:00:00.000', '2026-10-24T04:00:00.001', '2026-10-24T12:00:00.001', '2026-10-24T20:00:00.000', '2026-10-25T00:00:00.000']) {
+                ends.push(`${hh}${off}`)
+            }
+        }
+        let nSystem = 0
+        let nRetired = 0
+        for (let tn of tns) {
+            for (let te of ends) {
+                let want = (tn < te && instant(tn) < instant(te)) ? 'system' : 'retired'
+                assert.strictEqual(cls(te, tn), want, `tn=${tn} timeEnd=${te}`)
+                if (want === 'system') {
+                    nSystem++
+                }
+                else {
+                    nRetired++
+                }
+            }
+        }
+        //前提: 兩種結果皆取到足量案例, 且含「字串序居前而時刻不居前」之案(鑑別兩個條件各自之作用)
+        assert.ok(nSystem >= 20 && nRetired >= 20, `system=${nSystem} retired=${nRetired}`)
+        assert.ok(tns.some((tn) => ends.some((te) => tn < te && !(instant(tn) < instant(te)))), '前提: 含字串序居前而時刻不居前之案')
+    })
+
     it('UP-24 [快取] 遷移部分成功後 reject: 權杖清單快取仍須失效, 其後讀取反映已落地之定案(外審 sol F5)', async function() {
         let env = mkEnvSso()
         seed(env)

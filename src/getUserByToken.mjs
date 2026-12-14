@@ -1,7 +1,7 @@
-import get from 'lodash-es/get.js'
 import isestr from 'wsemi/src/isestr.mjs'
 import iseobj from 'wsemi/src/iseobj.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import { fetchSsoMsg, convertUser, hasUrlParam } from './fetchSsoMsg.mjs'
 
 
@@ -24,8 +24,8 @@ async function getUserByToken(url, tokenSelf, tokenTar, opt = {}) {
         return Promise.reject('invalidTokenTar')
     }
 
-    //funConvertUser
-    let funConvertUser = get(opt, 'funConvertUser')
+    //funConvertUser, 經 getOptReader 讀取(只讀自有鍵、只取一次、不拋錯; 非函數或 opt 非一般物件者取預設 null 即不轉換; 屬一般鍵, 只影響回傳形狀)
+    let funConvertUser = getOptReader('getUserByToken', opt)('funConvertUser', null, isfun, 'a function', 'null')
 
     //url
     if (!hasUrlParam(url, 'token', '{sysToken}') || !hasUrlParam(url, 'key', 'token') || !hasUrlParam(url, 'value', '{token}')) { //三者缺一即拒, 且須為完整參數(key=tokenVerify 不算 key=token)

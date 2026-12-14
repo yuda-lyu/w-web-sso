@@ -267,6 +267,8 @@ describe('api-ormdiag w-serv-orm 診斷輸出導入 srLog 與外來值入口遮�
         let key = errs[errs.length - 1].key
         assert.ok(key.includes('driver auth failed'), `保留診斷文字: ${key}`)
         assert.ok(!key.includes(ECHO), `key 不得含憑證回顯: ${key}`)
+        //Error 物件之 key 取其 message(與修前 isErr 分支同; 改以 String(err) 會多出 'Error: ' 前綴)
+        assert.ok(!/^[A-Za-z]*Error:/.test(key), `key 取 Error.message, 不帶類別前綴: ${key}`)
         await sleep(500)
         assert.ok(!JSON.stringify(readLogs()).includes(ECHO), 'srLog 全部紀錄不含憑證回顯')
         assert.ok(!stdout.slice(linesBefore).includes(ECHO), 'stdout 不含憑證回顯')

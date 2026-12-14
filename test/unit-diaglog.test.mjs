@@ -17,7 +17,7 @@ import { pathRoot, pathWWebSso, stripComments, getWiredExpr, mkWiredFunLog } fro
 
 
 //
-// 診斷輸出與遮罩之接線測試 (R-ORM-04 / R-DIAG-01; spec: spec/設計要點與取捨.md ADR-098、ADR-099; 跨套件規格: C:\opensrcOper\dspec\診斷輸出與遮罩.md, 以下稱 dspec)
+// 診斷輸出與遮罩之接線測試 (R-ORM-04 / R-DIAG-01; spec: spec/設計要點與取捨.md ADR-098、ADR-099; 跨套件規格: 〈診斷輸出與遮罩〉, 以下稱 dspec)
 //
 // 遮罩與摘要之實作全在 wsemi(getDiag / genDiagFunLog 等), 形態類案(輸入形態 × 期望)由 wsemi 共用語料 _diagCases 驅動, 本檔只驗「本套件的站點有接上」:
 //   DGF  w-serv-orm 之 funLog 經 genDiagFunLog 轉寫 srLog.warn: 只有 label 與安全摘要、無 detail、無 console 雙寫(dspec Q1); 轉接器失效不影響 procOrm; 語料 A01 / A07 以本套件之轉接器重跑
@@ -665,7 +665,7 @@ describe('DGX 外來值入口遮罩: guardOrm / srEmail / ormWrite (dspec D3、R
             assert.ok(!e.message.includes(pw), `不得含寄信密碼: ${e.message}`)
             //本函數以固定詞彙組成之 reject 原樣(不經遮罩)
             let e2 = await em.send('', 't', 'c', 'to@example.com').then(() => null, (x) => x)
-            assert.strictEqual(e2, 'invalid srcName[]')
+            assert.strictEqual(e2, 'invalid srcName: must be a non-empty string')
         }
         finally {
             await new Promise((resolve) => srv.close(resolve))

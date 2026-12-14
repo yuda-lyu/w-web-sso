@@ -1,8 +1,7 @@
-import get from 'lodash-es/get.js'
 import isestr from 'wsemi/src/isestr.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import isarr from 'wsemi/src/isarr.mjs'
-import ispint from 'wsemi/src/ispint.mjs'
-import cint from 'wsemi/src/cint.mjs'
+import iseint from 'wsemi/src/iseint.mjs'
 import getDiagShape from 'wsemi/src/getDiagShape.mjs'
 import WSyslog from 'w-syslog/src/WSyslog.mjs'
 import maskUrl from '../src/maskUrl.mjs'
@@ -10,24 +9,20 @@ import maskUrl from '../src/maskUrl.mjs'
 
 let init = (opt = {}) => {
 
-    let fdLog = get(opt, 'logFd', '')
-    if (!isestr(fdLog)) {
-        fdLog = './logs'
-    }
+    //rd, opt 之讀取函數(wsemi getOptReader: 只讀自有鍵、每鍵只取一次, 輸入參數之檢測機制 V4 / V11)
+    let rd = getOptReader('srLog', opt)
 
-    let interval = get(opt, 'logInterval', '')
-    if (!isestr(interval)) {
-        interval = 'hr'
-    }
+    let fdLog = rd('logFd', './logs', isestr, 'a non-empty string', `'./logs'`)
 
-    //numKeep, settings 之 logNumKeep (opt-in): 未給採 w-syslog 預設 (hr: 365*24, day: 365), 有給但非正整數視為設定錯誤
-    let numKeep = get(opt, 'logNumKeep', null)
+    let interval = rd('logInterval', 'hr', isestr, 'a non-empty string', `'hr'`)
+
+    //numKeep, settings 之 logNumKeep (opt-in; 決定 log 之保留份數即刪除時機, 屬安全相關鍵, 輸入參數之檢測機制 K3 例外): 未給(含 null、'')採 w-syslog 預設 (hr: 365*24, day: 365),
+    //有給但非 1 ~ 1e9 之整數視為設定錯誤而拋錯(訊息 invalid opt.logNumKeep: must be an integer from 1 to 1000000000, 不含傳入之值, K9);
+    //判定用 iseint(原 ispint 放行 Infinity、'0x10'、'1e400', 其後由 w-syslog 以另一鍵名 invalid opt.numKeep 拒絕, 或進位字串被轉成非預期之值); 有效者以 Number 轉值(同 iseint 之轉值規則, 檢測值即使用值, K4)
+    let numKeep = rd.strict('logNumKeep', null, (v) => v === '' || iseint(v, { min: 1, max: 1e9 }), 'an integer from 1 to 1000000000')
     let o = { fdLog, interval }
-    if (numKeep !== null && numKeep !== undefined && numKeep !== '') {
-        if (!ispint(numKeep)) {
-            throw new Error(`invalid logNumKeep[${numKeep}], must be positive integer`)
-        }
-        o.numKeep = cint(numKeep)
+    if (numKeep !== null && numKeep !== '') {
+        o.numKeep = Number(numKeep)
     }
 
     let srLog = WSyslog(o)

@@ -5,6 +5,7 @@ import size from 'lodash-es/size.js'
 import keys from 'lodash-es/keys.js'
 import trim from 'lodash-es/trim.js'
 import iseobj from 'wsemi/src/iseobj.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import ispint from 'wsemi/src/ispint.mjs'
 import isearr from 'wsemi/src/isearr.mjs'
@@ -1462,29 +1463,20 @@ let kpLang = {
 
 let init = (opt = {}) => {
 
+    //rd, opt 之讀取函數(wsemi getOptReader: 只讀自有鍵、每鍵只取一次, 輸入參數之檢測機制 V4 / V11); 四鍵皆為非空物件, 未給或無效取 {}
+    let rd = getOptReader('procLang', opt)
+
     //kpLangExtEmail, 信件文字 settings 鍵(chpwEm*/regVerifyEm*/resetPwEm*), 逐語系覆寫內建同名鍵
-    let kpLangExtEmail = get(opt, 'kpLangExtEmail')
-    if (!iseobj(kpLangExtEmail)) {
-        kpLangExtEmail = {}
-    }
+    let kpLangExtEmail = rd('kpLangExtEmail', {}, iseobj, 'a non-empty object', '{}')
 
     //kpLangExt
-    let kpLangExt = get(opt, 'kpLangExt')
-    if (!iseobj(kpLangExt)) {
-        kpLangExt = {}
-    }
+    let kpLangExt = rd('kpLangExt', {}, iseobj, 'a non-empty object', '{}')
 
     //webName
-    let webName = get(opt, 'webName')
-    if (!iseobj(webName)) {
-        webName = {}
-    }
+    let webName = rd('webName', {}, iseobj, 'a non-empty object', '{}')
 
     //webDescription
-    let webDescription = get(opt, 'webDescription')
-    if (!iseobj(webDescription)) {
-        webDescription = {}
-    }
+    let webDescription = rd('webDescription', {}, iseobj, 'a non-empty object', '{}')
 
     //kp
     let kp = {}

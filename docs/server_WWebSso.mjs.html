@@ -29,7 +29,7 @@
 <nav >
     
     
-    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="WWebSso.html">WWebSso</a></li></ul><h3>Global</h3><ul><li><a href="global.html#calcUsageSummary">calcUsageSummary</a></li><li><a href="global.html#convertUser">convertUser</a></li><li><a href="global.html#createLockSave">createLockSave</a></li><li><a href="global.html#fetchSsoMsg">fetchSsoMsg</a></li><li><a href="global.html#getFreqVal">getFreqVal</a></li><li><a href="global.html#getIgnoredOrmKeys">getIgnoredOrmKeys</a></li><li><a href="global.html#groupFreq">groupFreq</a></li><li><a href="global.html#guardOrm">guardOrm</a></li><li><a href="global.html#httpGetJson">httpGetJson</a></li><li><a href="global.html#maskUrl">maskUrl</a></li><li><a href="global.html#ormWrite">ormWrite</a></li><li><a href="global.html#parseTimeLength">parseTimeLength</a></li><li><a href="global.html#resolveShellWorker">resolveShellWorker</a></li><li><a href="global.html#submitGuard">submitGuard</a></li><li><a href="global.html#sumFreqVal">sumFreqVal</a></li><li><a href="global.html#wrapTimer">wrapTimer</a></li></ul>
+    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="WWebSso.html">WWebSso</a></li></ul><h3>Global</h3><ul><li><a href="global.html#calcUsageSummary">calcUsageSummary</a></li><li><a href="global.html#convertUser">convertUser</a></li><li><a href="global.html#createLockSave">createLockSave</a></li><li><a href="global.html#fetchSsoMsg">fetchSsoMsg</a></li><li><a href="global.html#getFreqVal">getFreqVal</a></li><li><a href="global.html#getIgnoredOrmKeys">getIgnoredOrmKeys</a></li><li><a href="global.html#groupFreq">groupFreq</a></li><li><a href="global.html#guardOrm">guardOrm</a></li><li><a href="global.html#httpGetJson">httpGetJson</a></li><li><a href="global.html#maskUrl">maskUrl</a></li><li><a href="global.html#mergeOpt">mergeOpt</a></li><li><a href="global.html#ormWrite">ormWrite</a></li><li><a href="global.html#parseTimeLength">parseTimeLength</a></li><li><a href="global.html#readOpt">readOpt</a></li><li><a href="global.html#resolveShellWorker">resolveShellWorker</a></li><li><a href="global.html#submitGuard">submitGuard</a></li><li><a href="global.html#sumFreqVal">sumFreqVal</a></li><li><a href="global.html#wrapTimer">wrapTimer</a></li></ul>
     
 </nav>
 
@@ -57,8 +57,8 @@ import ispint from 'wsemi/src/ispint.mjs'
 import isearr from 'wsemi/src/isearr.mjs'
 import isarr from 'wsemi/src/isarr.mjs'
 import isbol from 'wsemi/src/isbol.mjs'
-import ispnum from 'wsemi/src/ispnum.mjs'
 import isErr from 'wsemi/src/isErr.mjs'
+import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
 import cint from 'wsemi/src/cint.mjs'
 import strleft from 'wsemi/src/strleft.mjs'
@@ -80,11 +80,12 @@ import * as s from '../src/plugins/mShare.mjs'
 import srLogInit, { maskToken, maskUrl, maskKv, capText } from './srLog.mjs'
 import srEmailInit from './srEmail.mjs'
 import guardOrm from './guardOrm.mjs'
-import procCore from './procCore.mjs'
+import procCore, { timingSafePasswordEqual } from './procCore.mjs'
 import procLang from './procLang.mjs'
 import procProtect from './procProtect.mjs'
 import procStaInfor from './procStaInfor.mjs'
 import procSettings from './procSettings.mjs'
+import { readOpt } from './readOpt.mjs'
 import getIgnoredOrmKeys from './getIgnoredOrmKeys.mjs'
 import { defaultPasswordPolicy } from './defaultPasswordPolicy.mjs'
 
@@ -105,8 +106,8 @@ import { defaultPasswordPolicy } from './defaultPasswordPolicy.mjs'
  * @param {String} url 輸入資料庫連線字串，例如w-orm-lmdb為'./db'，或w-orm-mongodb為'mongodb://username:password@$127.0.0.1:27017'
  * @param {String} db 輸入資料庫名稱字串
  * @param {String} [pathSettings='./settings.json'] 輸入設定檔案路徑字串，檔案為json5格式，非既存檔案則回退'./settings.json'，預設'./settings.json'
- * @param {Object} [optExt={}] 輸入額外設定物件，與設定檔內容合併且同名鍵以optExt為準，以下各鍵亦可直接寫於設定檔(各鍵之預設值與範例詳套件自帶settings.json)，預設{}
- * @param {Integer} [optExt.serverPort=11007] 輸入伺服器通訊port整數，預設11007
+ * @param {Object} [optExt={}] 輸入額外設定物件，與設定檔內容合併且同名鍵以optExt為準，以下各鍵亦可直接寫於設定檔(各鍵之預設值與範例詳套件自帶settings.json)，預設{}。設定檔與optExt皆只讀自有屬性、每鍵只取一次(不讀原型鏈、不受Object.prototype汙染)；optExt須為一般物件(undefined、null視為未給)，給了而非一般物件(陣列、字串、數字、class實例等)者啟動時拋錯'invalid opt: must be a readable object'。一般鍵(語系、顯示、y/n旗標、mappingBy、信件模板等)給了而無效者取預設；serverPort、數值限制鍵(minExpired與各minFor、numFor、minBlockFor鍵)與logNumKeep給了而無效者啟動時拋錯(錯誤訊息只含鍵名與合法範圍，不含傳入之值)，未給(undefined、null)取預設
+ * @param {Integer} [optExt.serverPort=11007] 輸入伺服器通訊port整數，須為1至65535之整數(數字字串如'8080'亦收)，未給(undefined、null)取預設，給了而無效(含''、0、'abc'、小數、超出範圍)啟動時拋錯'invalid opt.serverPort: must be an integer from 1 to 65535'，預設11007
  * @param {Boolean} [optExt.useCheckUser] 已停用(w-serv-orm 1.1.9 已移除)，本套件不轉交；給予undefined、null、false以外之值即忽略並於啟動時記警告。寫入之授權由各功能自行負責(清單儲存須為系統管理者或具對應權限之應用系統金鑰，自助註冊為公開流程)
  * @param {Function} [optExt.getUserById] 已停用(w-serv-orm 1.1.9 已移除)，本套件不轉交；給予undefined、null、false以外之值即忽略並於啟動時記警告
  * @param {Boolean} [optExt.useExcludeWhenNotAdmin] 已停用(w-serv-orm 1.1.9 已移除)，本套件不轉交；給予undefined、null、false以外之值即忽略並於啟動時記警告
@@ -116,23 +117,23 @@ import { defaultPasswordPolicy } from './defaultPasswordPolicy.mjs'
  * @param {Array} [optExt.webBackgoundGradientColors=['#FFE0B2', '#FFCC80', '#FFF59D', '#F2D6A2', '#F0CC88']] 輸入使用者登入頁顏色陣列，前3色為背景線性linear-gradient，第4色為登入區塊背景色，第5色為站台logo背景色，若不給則預設白色。預設['#FFE0B2', '#FFCC80', '#FFF59D', '#F2D6A2', '#F0CC88']
  * @param {String} [optExt.webKey=''] 輸入站台識別字串，預設''
  * @param {String} [optExt.salt=''] 輸入密碼加鹽字串，預設''
- * @param {Integer} [optExt.minExpired=30] 輸入創建或更新金鑰有效時間整數，單位分鐘(min)，預設30
- * @param {Integer} [optExt.minForAccountLoginFailed=10] 輸入限制帳號最大登入失敗(密碼錯誤)次數之判準時間整數，單位分鐘(min)，預設10
- * @param {Integer} [optExt.numForAccountLoginFailed=3] 輸入限制帳號最大登入失敗(密碼錯誤)之次數整數，預設3
- * @param {Integer} [optExt.minBlockForAccountLoginFailed=30] 輸入限制帳號最大登入失敗(密碼錯誤)次數之觸發後封鎖時間整數，單位分鐘(min)，預設30
- * @param {Integer} [optExt.minForTokenCallApi=10] 輸入限制token最大調用API次數之判準時間整數，單位分鐘(min)，預設10
- * @param {Integer} [optExt.numForTokenCallApi=1000] 輸入限制token最大調用API之次數整數，預設1000
- * @param {Integer} [optExt.minBlockForTokenCallApi=30] 輸入限制token最大調用API次數之觸發後封鎖時間整數，單位分鐘(min)，預設30
- * @param {Integer} [optExt.minForIpCallApi=10] 輸入限制IP最大調用API次數之判準時間整數，單位分鐘(min)，預設10
- * @param {Integer} [optExt.numForIpCallApi=10000] 輸入限制IP最大調用API之次數整數，預設10000
- * @param {Integer} [optExt.minBlockForIpCallApi=30] 輸入限制IP最大調用API次數之觸發後封鎖時間整數，單位分鐘(min)，預設30
+ * @param {Number} [optExt.minExpired=30] 輸入創建或更新金鑰有效時間，單位分鐘(min)，須為大於0且不超過100000000之數值(數字字串亦收；不收'0x10'、'Infinity'等)，給了而無效啟動時拋錯，預設30
+ * @param {Number} [optExt.minForAccountLoginFailed=10] 輸入限制帳號最大登入失敗(密碼錯誤)次數之判準時間，單位分鐘(min)，值域同minExpired，預設10
+ * @param {Integer} [optExt.numForAccountLoginFailed=3] 輸入限制帳號最大登入失敗(密碼錯誤)之次數整數，須為1至1000000000之整數(數字字串亦收)，給了而無效啟動時拋錯，預設3
+ * @param {Number} [optExt.minBlockForAccountLoginFailed=30] 輸入限制帳號最大登入失敗(密碼錯誤)次數之觸發後封鎖時間，單位分鐘(min)，值域同minExpired，預設30
+ * @param {Number} [optExt.minForTokenCallApi=10] 輸入限制token最大調用API次數之判準時間，單位分鐘(min)，值域同minExpired，預設10
+ * @param {Integer} [optExt.numForTokenCallApi=1000] 輸入限制token最大調用API之次數整數，值域同numForAccountLoginFailed，預設1000
+ * @param {Number} [optExt.minBlockForTokenCallApi=30] 輸入限制token最大調用API次數之觸發後封鎖時間，單位分鐘(min)，值域同minExpired，預設30
+ * @param {Number} [optExt.minForIpCallApi=10] 輸入限制IP最大調用API次數之判準時間，單位分鐘(min)，值域同minExpired，預設10
+ * @param {Integer} [optExt.numForIpCallApi=10000] 輸入限制IP最大調用API之次數整數，值域同numForAccountLoginFailed，預設10000
+ * @param {Number} [optExt.minBlockForIpCallApi=30] 輸入限制IP最大調用API次數之觸發後封鎖時間，單位分鐘(min)，值域同minExpired，預設30
  * @param {String} [optExt.userLogo=''] 輸入使用者logo字串，採base64格式，預設''
  * @param {String} [optExt.subfolder=''] 輸入站台所在子目錄字串，提供站台位於內網採反向代理進行服務時，故需支援位於子目錄情形，預設''
  * @param {String} [optExt.mappingBy='email'] 輸入外部系統識別使用者token後所提供之資料物件，與權限系統之使用者資料物件，兩者間查找之對應欄位，可選'id'、'email'、'name'，預設'email'
  * @param {Object} [optExt.kpLangExt={}] 輸入擴充前端語系物件，預設{}
  * @param {String} [optExt.logFd='./logs'] 輸入log紀錄儲存位置字串，相對路徑以工作目錄解析，資料夾不可建立時(例如上層為檔案)於啟動時拋錯(w-syslog 1.0.33起，早於建立資料庫)，預設'./logs'
  * @param {String} [optExt.logInterval='hr'] 輸入log紀錄檔案拆檔時長字串，預設'hr'
- * @param {Integer} [optExt.logNumKeep=null] 輸入log檔保留數上限正整數，超出者自最舊刪除，未給採w-syslog預設(hr模式365*24、day模式365)，預設null
+ * @param {Integer} [optExt.logNumKeep=null] 輸入log檔保留數上限整數，須為1至1000000000之整數(數字字串亦收)，超出者自最舊刪除，未給(undefined、null、'')採w-syslog預設(hr模式365*24、day模式365)，給了而無效啟動時拋錯'invalid opt.logNumKeep: must be an integer from 1 to 1000000000'，預設null
  * @param {String} [optExt.emSrcEmail=null] 輸入email寄信用email字串，預設null
  * @param {String} [optExt.emSrcPW=null] 輸入email寄信用密碼字串，預設null
  * @param {String} [optExt.emSrcHost=null] 輸入email寄信用host字串，預設null
@@ -188,21 +189,52 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
     //setFilepath
     procSettings.setFilepath(pathSettings)
 
-    //getSettings
-    let opt = procSettings.getSettings()
-    if (iseobj(optExt)) { //外部可傳入額外參數
-        opt = {
-            ...opt,
-            ...optExt,
-        }
-    }
+    //opt 與 rd, 設定檔內容(getSettings)與外部傳入之 optExt 疊合(只取自有可列舉鍵、每鍵只取一次、不讀繼承鍵與點路徑, optExt 之鍵覆寫設定檔), rd 為其讀取函數(wsemi getOptReader, 輸入參數之檢測機制 V4 / V11);
+    //optExt 給了而非一般物件(陣列、字串、數字、類別實例等)時 opt 原樣為該值: 一般之鍵取預設, 嚴格之鍵(如 serverPort)拋 invalid opt: must be a readable object. 本函數內所有 opt 之讀取皆經 rd(內部傳遞之物件如 procCore / procProtect 之參數不在此列)
+    let { opt, rd } = readOpt('WWebSso', procSettings.getSettings(), optExt)
 
-    //serverPort
-    let serverPort = get(opt, 'serverPort')
-    if (!ispint(serverPort)) {
-        serverPort = 11007
-    }
-    serverPort = cint(serverPort)
+    //serverPort, 監聽埠決定服務位置與註冊驗證信之網址(verifyBaseUrl 之預設), 屬安全相關鍵(輸入參數之檢測機制 K3 例外, 同 w-web-api): 給了而無效(非 1~65535 之整數, 如 '0x10'、70000、-1、'abc'、1.5)即拋錯,
+    //未給(undefined、null)用 11007; 有效之數字字串(如 '11007')於此轉為數值(檢測之值即使用之值, K4)
+    let serverPort = rd.strictInt('serverPort', 11007, { use: 'port' }, 'an integer from 1 to 65535')
+
+    //以下十個數值鍵皆為安全相關(限制登入失敗與 API 調用頻率、權杖有效時間; 輸入參數之檢測機制 K3 例外), 給了而無效即拋錯(fail-closed, 不靜默退回預設), 未給(undefined、null)用預設; 有效者於此轉為數值(檢測之值即使用之值, K4),
+    //下游(procCore、procProtect)一律拿到 number. 原寫法只以 ispnum 判斷而不轉值, '0x10'、'Infinity' 等通過判斷、其後靠 JS 隱含轉型(minExpired 為 'Infinity' 時 dayjs 產生 Invalid Date 寫入權杖到期時間, numFor* 為 'Infinity' 等於關閉封鎖);
+    //無效 = 非有限數、非正數(0、負數)、超過上限; 分鐘類鍵允許小數(可小於 1 分鐘, 測試與演練用)、上限 1e8 分鐘(約 190 年, 使 Date 運算不溢位); 次數類鍵須為整數(1 ~ 1e9).
+    //與 serverPort 同置於 srLog 初始化之前: 嚴格檢測全數完成後才建立任何資源(w-syslog 之背景寫檔與計時器), 無效即拋時不留殘餘
+    let specMin = { gt: 0, max: 1e8 }
+    let descMin = 'a number greater than 0 and at most 100000000'
+    let specNum = { min: 1, max: 1e9 }
+    let descNum = 'an integer from 1 to 1000000000'
+
+    //minExpired, 使用者成功登入後產生token之有效時間(分鐘)
+    let minExpired = rd.strictNum('minExpired', 30, specMin, descMin)
+
+    //minForAccountLoginFailed, 限制帳號最大登入失敗(密碼錯誤)次數之判準時間(分鐘)
+    let minForAccountLoginFailed = rd.strictNum('minForAccountLoginFailed', 10, specMin, descMin)
+
+    //numForAccountLoginFailed, 限制帳號最大登入失敗(密碼錯誤)之次數
+    let numForAccountLoginFailed = rd.strictInt('numForAccountLoginFailed', 3, specNum, descNum)
+
+    //minBlockForAccountLoginFailed, 限制帳號最大登入失敗(密碼錯誤)次數之觸發後封鎖時間(分鐘)
+    let minBlockForAccountLoginFailed = rd.strictNum('minBlockForAccountLoginFailed', 30, specMin, descMin)
+
+    //minForTokenCallApi, 限制token最大調用API次數之判準時間(分鐘)
+    let minForTokenCallApi = rd.strictNum('minForTokenCallApi', 10, specMin, descMin)
+
+    //numForTokenCallApi, 限制token最大調用API之次數
+    let numForTokenCallApi = rd.strictInt('numForTokenCallApi', 1000, specNum, descNum)
+
+    //minBlockForTokenCallApi, 限制token最大調用API次數之觸發後封鎖時間(分鐘)
+    let minBlockForTokenCallApi = rd.strictNum('minBlockForTokenCallApi', 30, specMin, descMin)
+
+    //minForIpCallApi, 限制IP最大調用API次數之判準時間(分鐘)
+    let minForIpCallApi = rd.strictNum('minForIpCallApi', 10, specMin, descMin)
+
+    //numForIpCallApi, 限制IP最大調用API之次數
+    let numForIpCallApi = rd.strictInt('numForIpCallApi', 10000, specNum, descNum)
+
+    //minBlockForIpCallApi, 限制IP最大調用API次數之觸發後封鎖時間(分鐘)
+    let minBlockForIpCallApi = rd.strictNum('minBlockForIpCallApi', 30, specMin, descMin)
 
     //srLog, 提前初始化(僅依賴opt之logFd/logInterval), 使後續啟動期訊息可雙寫入log
     let srLog = srLogInit(opt)
@@ -221,27 +253,27 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
         logBoot('warn', `settings / optExt 之 ${ignoredOrmKeys.join('、')} 已忽略: w-serv-orm 1.1.9 起已移除此類使用者檢查設定, 本套件之寫入皆於各功能內以權杖授權(使用者須為系統管理者、應用系統金鑰須具對應權限), 自助註冊為公開流程, 請自設定移除`)
     }
 
-    //webName
-    let webName = get(opt, 'webName', {})
+    //webName(逐語系物件, 非物件取 {}, procLang 內亦以 iseobj 把關)
+    let webName = rd('webName', {}, iseobj, 'a non-empty object', '{}')
 
-    //webDescription
-    let webDescription = get(opt, 'webDescription', {})
+    //webDescription(同 webName)
+    let webDescription = rd('webDescription', {}, iseobj, 'a non-empty object', '{}')
 
     //webLogo
-    let webLogo = get(opt, 'webLogo', '')
+    let webLogo = rd('webLogo', '', isstr, 'a string', `''`)
 
     //webBackgoundGradientColors
-    let webBackgoundGradientColors = get(opt, 'webBackgoundGradientColors', [])
-    if (!isearr(webBackgoundGradientColors)) {
-        webBackgoundGradientColors = ['#FFE0B2', '#FFCC80', '#FFF59D', '#F2D6A2', '#F0CC88']
-    }
+    let webBackgoundGradientColors = rd('webBackgoundGradientColors', ['#FFE0B2', '#FFCC80', '#FFF59D', '#F2D6A2', '#F0CC88'], isearr, 'a non-empty array', 'the built-in colors')
 
     //webKey
-    let webKey = get(opt, 'webKey', '')
+    let webKey = rd('webKey', '', isstr, 'a string', `''`)
 
     //salt (作為 per-user scrypt 之伺服器端 pepper; per-user 隨機 salt 已在 hashPassword 內處理)
-    //值由引用方於 settings 自行決定 (settings.json 之 '{salt}' 僅為範例值), 亦可經環境變數 SALT 覆寫; 套件不檢查、不限制其內容
-    let salt = get(opt, 'salt', '')
+    //值由引用方於 settings 自行決定 (settings.json 之 '{salt}' 僅為範例值), 亦可經環境變數 SALT 覆寫; 套件不檢查、不限制其內容(故以 rd.read 取原值: 只讀自有鍵且只取一次, 不加型別檢查, 未給者為 '')
+    let salt = rd.read('salt')
+    if (salt === undefined || salt === null) {
+        salt = ''
+    }
     if (isestr(process.env.SALT)) {
         salt = process.env.SALT
     }
@@ -252,100 +284,33 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
     let diag = getDiag({}, {
         secrets: getDiagSecrets({
             urls: [url],
-            username: get(opt, 'emSrcEmail', ''),
-            password: get(opt, 'emSrcPW', ''),
+            username: rd('emSrcEmail', '', isstr, 'a string', `''`),
+            password: rd('emSrcPW', '', isstr, 'a string', `''`),
         }),
     })
 
-    //minExpired, 使用者成功登入後產生token之有效時間(分鐘)
-    let minExpired = get(opt, 'minExpired', '')
-    if (!ispnum(minExpired)) {
-        minExpired = 30
-    }
+    //(serverPort 與十個數值鍵之嚴格讀取已前移至 srLog 初始化之前, 見上)
 
-    //minForAccountLoginFailed, 限制帳號最大登入失敗(密碼錯誤)次數之判準時間(分鐘)
-    let minForAccountLoginFailed = get(opt, 'minForAccountLoginFailed', '')
-    if (!ispnum(minForAccountLoginFailed)) {
-        minForAccountLoginFailed = 10
-    }
+    //cleanKpIpCallApiForIps, 允許呼叫 /api/cleanKpIpCallApi 的連線 IP 白名單(無效退回僅本機之預設, 為最嚴之集合, 故不須拋錯)
+    let cleanKpIpCallApiForIps = rd('cleanKpIpCallApiForIps', ['127.0.0.1', '::1', '::ffff:127.0.0.1'], isearr, 'a non-empty array', 'the loopback addresses')
 
-    //numForAccountLoginFailed, 限制帳號最大登入失敗(密碼錯誤)之次數
-    let numForAccountLoginFailed = get(opt, 'numForAccountLoginFailed', '')
-    if (!ispnum(numForAccountLoginFailed)) {
-        numForAccountLoginFailed = 3
-    }
+    //cleanKpIpCallApiForToken, 呼叫 /api/cleanKpIpCallApi 須附帶之識別 token(非字串視為未設定, 該 API 一律拒絕)
+    let cleanKpIpCallApiForToken = rd('cleanKpIpCallApiForToken', '', isstr, 'a string', `''`)
 
-    //minBlockForAccountLoginFailed, 限制帳號最大登入失敗(密碼錯誤)次數之觸發後封鎖時間(分鐘)
-    let minBlockForAccountLoginFailed = get(opt, 'minBlockForAccountLoginFailed', '')
-    if (!ispnum(minBlockForAccountLoginFailed)) {
-        minBlockForAccountLoginFailed = 30
-    }
+    //cleanKpAccountLoginFailedForIps, 允許呼叫 /api/cleanKpAccountLoginFailed 的連線 IP 白名單(同上)
+    let cleanKpAccountLoginFailedForIps = rd('cleanKpAccountLoginFailedForIps', ['127.0.0.1', '::1', '::ffff:127.0.0.1'], isearr, 'a non-empty array', 'the loopback addresses')
 
-    //minForTokenCallApi, 限制token最大調用API次數之判準時間(分鐘)
-    let minForTokenCallApi = get(opt, 'minForTokenCallApi', '')
-    if (!ispnum(minForTokenCallApi)) {
-        minForTokenCallApi = 10
-    }
-
-    //numForTokenCallApi, 限制token最大調用API之次數
-    let numForTokenCallApi = get(opt, 'numForTokenCallApi', '')
-    if (!ispnum(numForTokenCallApi)) {
-        numForTokenCallApi = 1000
-    }
-
-    //minBlockForTokenCallApi, 限制token最大調用API次數之觸發後封鎖時間(分鐘)
-    let minBlockForTokenCallApi = get(opt, 'minBlockForTokenCallApi', '')
-    if (!ispnum(minBlockForTokenCallApi)) {
-        minBlockForTokenCallApi = 30
-    }
-
-    //minForIpCallApi, 限制IP最大調用API次數之判準時間(分鐘)
-    let minForIpCallApi = get(opt, 'minForIpCallApi', '')
-    if (!ispnum(minForIpCallApi)) {
-        minForIpCallApi = 10
-    }
-
-    //numForIpCallApi, 限制IP最大調用API之次數
-    let numForIpCallApi = get(opt, 'numForIpCallApi', '')
-    if (!ispnum(numForIpCallApi)) {
-        numForIpCallApi = 10000
-    }
-
-    //minBlockForIpCallApi, 限制IP最大調用API次數之觸發後封鎖時間(分鐘)
-    let minBlockForIpCallApi = get(opt, 'minBlockForIpCallApi', '')
-    if (!ispnum(minBlockForIpCallApi)) {
-        minBlockForIpCallApi = 30
-    }
-
-    //cleanKpIpCallApiForIps, 允許呼叫 /api/cleanKpIpCallApi 的連線 IP 白名單
-    let cleanKpIpCallApiForIps = get(opt, 'cleanKpIpCallApiForIps', [])
-    if (!isearr(cleanKpIpCallApiForIps)) {
-        cleanKpIpCallApiForIps = ['127.0.0.1', '::1', '::ffff:127.0.0.1']
-    }
-
-    //cleanKpIpCallApiForToken, 呼叫 /api/cleanKpIpCallApi 須附帶之識別 token
-    let cleanKpIpCallApiForToken = get(opt, 'cleanKpIpCallApiForToken', '')
-
-    //cleanKpAccountLoginFailedForIps, 允許呼叫 /api/cleanKpAccountLoginFailed 的連線 IP 白名單
-    let cleanKpAccountLoginFailedForIps = get(opt, 'cleanKpAccountLoginFailedForIps', [])
-    if (!isearr(cleanKpAccountLoginFailedForIps)) {
-        cleanKpAccountLoginFailedForIps = ['127.0.0.1', '::1', '::ffff:127.0.0.1']
-    }
-
-    //cleanKpAccountLoginFailedForToken, 呼叫 /api/cleanKpAccountLoginFailed 須附帶之識別 token
-    let cleanKpAccountLoginFailedForToken = get(opt, 'cleanKpAccountLoginFailedForToken', '')
+    //cleanKpAccountLoginFailedForToken, 呼叫 /api/cleanKpAccountLoginFailed 須附帶之識別 token(同上)
+    let cleanKpAccountLoginFailedForToken = rd('cleanKpAccountLoginFailedForToken', '', isstr, 'a string', `''`)
 
     //allowUserRegistration, 是否開放使用者自助註冊, 新功能採opt-in, 未給預設false, 引用方明確設true才啟用(===true嚴格判定, 免'y'等字串誤開)
-    let allowUserRegistration = get(opt, 'allowUserRegistration', false) === true
+    let allowUserRegistration = rd('allowUserRegistration', false, (v) => v === true, 'true', 'false')
 
     //siteUrl, 站台前端網址, 選填(目前僅保留傳遞供未來使用, 尚無功能讀取, 不強制安裝方提供)
-    let siteUrl = get(opt, 'siteUrl', '')
-    if (!isestr(siteUrl)) {
-        siteUrl = ''
-    }
+    let siteUrl = rd('siteUrl', '', isestr, 'a non-empty string', `''`)
 
     //passwordPolicy, 未給時採程式內建預設; 有給時以內建預設為底做淺層merge(只給部分欄位如minLength亦可, 未給欄位沿用內建, 未來新增欄位不構成破壞性變更), merge後逐欄嚴格驗證(給了就必須給對)
-    let passwordPolicy = get(opt, 'passwordPolicy')
+    let passwordPolicy = rd.read('passwordPolicy') //保留原判斷(非非空物件即採內建預設並記 info): 以 rd.read 取原值(只讀自有鍵、只取一次), 欄位內容由下方逐欄嚴格驗證(拋錯)
     if (!iseobj(passwordPolicy)) {
         passwordPolicy = defaultPasswordPolicy
         logBoot('info', 'settings 未提供 passwordPolicy, 採用程式內建預設密碼政策')
@@ -420,10 +385,10 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
     }
 
     //userLogo
-    let userLogo = get(opt, 'userLogo', '')
+    let userLogo = rd('userLogo', '', isstr, 'a string', `''`)
 
     //subfolder
-    let subfolder = get(opt, 'subfolder', '')
+    let subfolder = rd('subfolder', '', isstr, 'a string', `''`)
     if (isestr(subfolder)) {
         if (strright(subfolder, 1) === '/') { //右邊不需要給「/」
             subfolder = strdelright(subfolder, 1)
@@ -433,25 +398,23 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
         }
     }
 
-    //params
-    let showLanguage = get(opt, 'showLanguage', 'n')
-    let language = get(opt, 'language', 'eng')
-    let showModeEditUsers = get(opt, 'showModeEditUsers', 'n')
-    let modeEditUsers = get(opt, 'modeEditUsers', 'n')
-    let showModeEditTokens = get(opt, 'showModeEditTokens', 'n')
-    let modeEditTokens = get(opt, 'modeEditTokens', 'n')
-    let showModeEditIps = get(opt, 'showModeEditIps', 'n')
-    let modeEditIps = get(opt, 'modeEditIps', 'n')
+    //params, y/n 旗標(給了而非 'y'、'n' 者取 'n', 輸入參數之檢測機制 B3)
+    let listYn = ['y', 'n']
+    let descYn = `'y' or 'n'`
+    let showLanguage = rd.enum('showLanguage', 'n', listYn, descYn)
+    let language = rd('language', 'eng', isestr, 'a non-empty string', `'eng'`)
+    let showModeEditUsers = rd.enum('showModeEditUsers', 'n', listYn, descYn)
+    let modeEditUsers = rd.enum('modeEditUsers', 'n', listYn, descYn)
+    let showModeEditTokens = rd.enum('showModeEditTokens', 'n', listYn, descYn)
+    let modeEditTokens = rd.enum('modeEditTokens', 'n', listYn, descYn)
+    let showModeEditIps = rd.enum('showModeEditIps', 'n', listYn, descYn)
+    let modeEditIps = rd.enum('modeEditIps', 'n', listYn, descYn)
 
-    //mappingBy
-    let mappingBy = get(opt, 'mappingBy', '')
-    if (mappingBy !== 'id' &amp;&amp; mappingBy !== 'email' &amp;&amp; mappingBy !== 'name') {
-        mappingBy = 'email'
-    }
-    // console.log('mappingBy', mappingBy)
+    //mappingBy, 使用者對映之鍵(給了而不在清單內取 'email'); 本套件內無下游使用者(修前亦然: 讀取後只經自身之清單檢查, 其值未被任何處使用), 故不保留變數(避免新增 no-unused-vars), 仍經 rd.enum 檢測使 opt.debug 時對無效值有警告
+    rd.enum('mappingBy', 'email', ['id', 'email', 'name'], `one of 'id', 'email', 'name'`)
 
-    //kpLangExt
-    let kpLangExt = get(opt, 'kpLangExt', {})
+    //kpLangExt(逐語系整鍵覆寫之物件, 非物件取 {}, procLang 內亦以 iseobj 把關)
+    let kpLangExt = rd('kpLangExt', {}, iseobj, 'a non-empty object', '{}')
 
     //srEmail
     let srEmail = srEmailInit(opt, diag)
@@ -474,7 +437,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
 
     //getEmText, 讀取信件文字 settings 鍵(逐語系物件), 各語系值可為文字或檔案路徑(檔案存在即讀檔)
     let getEmText = (key) => {
-        let kp = get(opt, key)
+        let kp = rd(key, null, iseobj, 'a non-empty object', 'none')
         if (!iseobj(kp)) {
             return {}
         }
@@ -576,7 +539,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
 
     //procCore, procProtect, procStaInfor, procLang
     //verifyBaseUrl, 後端 API base URL，用於驗證信內連結; 可由settings提供, 未給回退本機網址(僅本機開發可用)
-    let verifyBaseUrl = get(opt, 'verifyBaseUrl', '')
+    let verifyBaseUrl = rd('verifyBaseUrl', '', isstr, 'a string', `''`)
     if (!isestr(verifyBaseUrl)) {
         verifyBaseUrl = `http://localhost:${serverPort}`
         if (allowUserRegistration) {
@@ -593,7 +556,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
     }
 
     //pathTemplate, 可由settings提供自訂模板資料夾供客製結果頁(verifyEmailResult.html), 缺檔回退內建模板; 未給則直接採內建
-    let pathTemplate = get(opt, 'pathTemplate', '')
+    let pathTemplate = rd('pathTemplate', '', isstr, 'a string', `''`)
     if (!isestr(pathTemplate) || !fsIsFolder(pathTemplate)) {
         if (isestr(pathTemplate)) {
             logBoot('warn', 'settings.pathTemplate 指定之資料夾不存在, 改採套件內建模板')
@@ -603,7 +566,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
 
     //verifyEmailResultContent, 註冊驗證結果頁HTML(內含{title}/{message}置換符), 可由settings直接提供文字或檔案路徑(優先);
     //未給則於初始化解析模板檔一次(自訂資料夾缺檔回退內建), 供 /api/verifyEmail handler 置換使用
-    let verifyEmailResultContent = readTextIfFile(get(opt, 'verifyEmailResultContent', ''), 'verifyEmailResultContent')
+    let verifyEmailResultContent = readTextIfFile(rd('verifyEmailResultContent', '', isstr, 'a string', `''`), 'verifyEmailResultContent')
     if (!isestr(verifyEmailResultContent)) {
         let fpTpl = path.resolve(pathTemplate, 'verifyEmailResult.html')
         if (!fsIsFile(fpTpl)) {
@@ -639,7 +602,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
         minBlockForIpCallApi,
     })
     //D43: 統計子系統(staLogs worker)之 log 掃描目錄須承接設定值, 不可硬讀預設 './logs'(與 srLog 實際寫入位置不一致)
-    let logFd = get(opt, 'logFd', '')
+    let logFd = rd('logFd', '', isstr, 'a string', `''`)
     let pf = procStaInfor(woItems, p, { srLog, logFd })
 
     //kpfun 入口統一 user-input string guard, 防 NoSQL operator injection
@@ -721,7 +684,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
                     }
 
                     //比對 token 是否為 settings 的 cleanKpIpCallApiForToken, 未設定或不符一律拒絕
-                    if (token !== cleanKpIpCallApiForToken) {
+                    if (!timingSafePasswordEqual(token, cleanKpIpCallApiForToken)) { //常數時間比對(兩者皆須為字串, 否則視為不符), 避免以回應時間逐字猜出識別 token
                         return Promise.reject(`cleanKpIpCallApi invalid token`)
                     }
 
@@ -781,7 +744,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
                     }
 
                     //比對 token 是否為 settings 的 cleanKpAccountLoginFailedForToken, 未設定或不符一律拒絕
-                    if (token !== cleanKpAccountLoginFailedForToken) {
+                    if (!timingSafePasswordEqual(token, cleanKpAccountLoginFailedForToken)) { //常數時間比對(同上)
                         return Promise.reject(`cleanKpAccountLoginFailed invalid token`)
                     }
 
@@ -1487,7 +1450,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
                 return await fn(...args)
             }
             catch (err) {
-                srLog.error({ event: 'kpfun-error', fun: fnName, key: isestr(err) ? err : (isErr(err) ? err.message : String(err)) })
+                srLog.error({ event: 'kpfun-error', fun: fnName, key: isestr(err) ? err : (getErrorMessage(err) || 'unknown error') }) //非字串之錯誤取訊息: getErrorMessage 永不拋錯(原 String(err) 對無原型物件等會拋 TypeError), 無資訊時用固定字串
                 throw err
             }
         },
@@ -1514,7 +1477,7 @@ export default WWebSso
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Mon Dec 14 2026 03:37:50 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Mon Dec 14 2026 13:33:25 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

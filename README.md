@@ -94,6 +94,35 @@ await getUserByToken(url, 'your-app-token', 'token-to-verify')
 
 ## Upgrade Notes
 
+### 輸入參數檢測收斂：註冊 email 改用 wsemi `isEmail`、`serverPort` 與數值鍵給了而無效即拋錯、`opt` 只讀自身屬性（修正，R-OPT-01）
+
+**註冊 email 格式檢查之回溯爆炸（缺陷修正）**：`createUser` 原以自寫正規式 `/^[^\s@]+@[^\s@]+\.[^\s@]+$/` 檢查 email，其「`[^\s@]+` 接 `@` 接 `[^\s@]+` 接 `\.`」之分隔符可省略，對 `'a@'` 接大量 `.` 再接空白之輸入為二次方回溯（實測 1 MB 約 7.6 分鐘，期間阻塞主執行緒）；同時放行 `a@b..c`、`a@b.c`（單碼頂級網域）與任意超長輸入。可達性：僅 `allowUserRegistration=true` 時之公開註冊入口（關閉時於入口即回 `userRegistrationNotAllowed`）；請求大小上限為通訊層之 100 MB 預設（本套件未覆寫），故單一請求即可達到分鐘級阻塞。本版起 email 格式一律經 wsemi `isEmail`（全長 ≤254、`@` 之前 ≤64、dot-atom、至少一層主機名標籤加 2 碼以上頂級網域，對任意長度輸入皆為線性時間）：
+
+- **收緊（原放行、現回 `userRegistrationEmailFormatInvalid`）**：`a@b..c`、`a@b..com`、`a@b.c`、`a@.example.com`、`a@-b.example.com`、`@` 之前首尾或連續之 `.`、`@` 之前超過 64 字、全長超過 254 字、含控制字元、`a@1.2.3.4`（IP 位址）。含 `<`、`>`、`"` 之輸入且全長 ≤254 者（如 `<x>@example.com`）維持回 `htmlMarkupNotAllowed`（ADR-081，與 account／name 同一個鍵，不因改用 `isEmail` 而改變回應鍵）。
+- **對使用端之影響**：一般 email 不受影響；修前以上述畸形格式註冊成功之帳號不受追溯（既有資料不動），僅其新註冊被拒。
+- 測試：`test/unit-registerEmail.test.mjs`（格式全集、回溯形狀之長度閘與耗時上限、含標記者之全長界線 254／255、回應鍵）。
+
+**`serverPort` 與十個數值鍵「給了而無效」改為啟動即拋錯（安全相關鍵，fail-closed；行為變更）**：原 `serverPort` 給 `'abc'`、`0`、`70000`、`1.5`、`'0x10'` 等時靜默改用 11007（監聽埠與設定不符而無任何訊息）；十個數值鍵（`minExpired`、`minForAccountLoginFailed`、`numForAccountLoginFailed`、`minBlockForAccountLoginFailed`、`minForTokenCallApi`、`numForTokenCallApi`、`minBlockForTokenCallApi`、`minForIpCallApi`、`numForIpCallApi`、`minBlockForIpCallApi`）原直接透傳，`'Infinity'`、`'0x10'`、`0`、負值等使限流與有效期靜默失效。本版起：
+
+- `serverPort` 須為 1～65535 之整數或其數字字串（`'11007'`、`' 8080 '` 收下），否則拋 `invalid opt.serverPort: must be an integer from 1 to 65535`（訊息不含傳入之值）；`undefined`、`null` 視為未給，用 11007。
+- 時間類七鍵（`minExpired` 與各 `min…`，單位分鐘）須為大於 0 且不超過 100000000 之數值（小數可，數字字串收下；`'0x10'`、`'Infinity'`、`'1,000'`、`''`、`true`、`[]`、`{}` 皆拒），次數類三鍵（各 `num…`）須為 1～1000000000 之整數（`1.5`、`0.1` 亦拒）；無效者拋 `invalid opt.<鍵>: must be …`。每鍵只讀一次、轉換後之值即實際使用之值。
+- `logNumKeep` 須為 1～1000000000 之整數或其數字字串，未給（`undefined`、`null`、`''`）採 w-syslog 預設；給了而無效拋 `invalid opt.logNumKeep: must be an integer from 1 to 1000000000`（原 `ispint` 對 `Infinity` 等亦收下）。
+- 以上檢測皆在建立 log 與連線資源之前，拋錯時不殘留背景寫檔。
+- **對使用端之影響**：設定檔中此十一鍵若填了無效值，升版後啟動即報錯（原靜默退回預設）；合法值與未填者行為不變。
+
+**`opt`（`optExt` 與 `settings.json` 合併後）只讀自身屬性、非一般物件之處置（行為變更）**：`WWebSso` 入口與 `srLog`、`getIgnoredOrmKeys`、`procLang`、`getUserByToken`／`getUserByUserId`／`getUsersByToken`（`funConvertUser`）等讀 opt 處，一律經 wsemi `getOptReader`：只讀物件自身屬性（不讀原型鏈上繼承之鍵）、每鍵只讀一次（存取器拋錯視為無效）、一般鍵無效退回預設且不拋錯；`optExt` 給了而非一般物件（陣列、字串、數字、類別實例）時，一般鍵取預設、上述嚴格鍵拋 `invalid opt: must be a readable object`。`y`／`n` 旗標（`showLanguage`、`showModeEditUsers`、`modeEditUsers`、`showModeEditTokens`、`modeEditTokens`、`showModeEditIps`、`modeEditIps` 七鍵）與 `mappingBy`（`id`／`email`／`name`）改為列舉檢測，無效值退回預設（`n`／`email`）。
+
+- **對使用端之影響**：以繼承屬性（如把設定放在原型上）傳入 opt 者不再生效；七個 `y`／`n` 旗標原為任意值直接透傳至前端（填 `'Y'`、`true` 等時前端之判斷不得而知），現填非 `'y'`／`'n'` 者一律退回 `'n'`。
+- 測試：`test/unit-optStrict.test.mjs`、`test/unit-readOpt.test.mjs`、`test/unit-optOwnProps.test.mjs`、`test/api-optNormalize.test.mjs`、`test/api-serverport.test.mjs`（SP-001～007）；規則見 `sgud/rule/rulebook_opt.md`。
+
+**其餘同批收斂（行為不變或僅訊息調整）**：
+
+- `srEmail` 之引數檢測訊息改為固定詞彙（`invalid srcEmail: must be a non-empty string` 等，不回顯傳入值；測試 `test/unit-srEmailMessage.test.mjs`）。
+- 清除快取用之權杖（`cleanKpIpCallApiForToken`、`cleanKpAccountLoginFailedForToken`）之比對由 `!==` 改為 `timingSafePasswordEqual`（`crypto.timingSafeEqual` 常數時間比對；長度不同直接判不符，僅洩漏長度；測試 `test/unit-tokenCompare.test.mjs`、`test/api-cleanKpToken.test.mjs`）。
+- `checkUserPassword` 之錯誤歸類：捕捉到之錯誤非 `key…` 形式之固定鍵時一律回 `keyInvalidPassword`（fail-closed，原僅 `err.message` 缺漏時會被視為通過）；測試 `test/unit-checkUserPassword.test.mjs`。
+- `getErrorMessage` 取代 `err.message`／`String(err)`：`createUser` 依錯誤文字辨識帳號／email 重複處，與 `staLogs` 掃檔之逐檔錯誤文字，對無 `message` 之拋出物（`null` 原型物件、`null`、字串）不再拋第二層錯誤（原 `String(err)` 對 `null` 原型物件會拋 `TypeError`，使 `createUser` 以非語系鍵之錯誤結束、`staLogs` 之單檔失敗中斷整批），無訊息者回 `unknown error`（測試 `test/unit-staLogs-scanErr.test.mjs`；`createUser` 之唯一性檢查拋出無法判讀之值見 `test/unit-registerEmail.test.mjs` 之 ERRMSG 案）。
+- 舊版應用權杖到期時刻（`appUsage` 之 `timeEnd`／`tn`）改以 wsemi `timeTZ2ms` 解析：僅接受帶時區之時間字串，不帶時區者回無效，不再依執行環境所在時區解讀（測試 `test/unit-appUpgrade.test.mjs` UP-25）。
+
 ### 統計核心之 `timeLength`／`opt.timeNow` 入口檢測（修正，R-STA-TIMELENGTH-01）
 
 **後台統計之核心函數（`server/staLogs/staLogsCore.mjs` 之 `genPlan`／`staLogs`，三支統計共用）對無效之 `timeLength` 原會陷入同步無窮迴圈（缺陷修正）**：`timeLength`（往回統計之天數）為 `NaN`、`±Infinity`、`'abc'`、`{}`、`1e20`、`100000` 等時，建桶迴圈永不結束（佔死主執行緒，後端停止回應）；`-1`、`1.5`、`''`、`null`、`true`、`[]` 則被悄悄當成 0／1 天處理，且無上限（`3651` 天建出約 8.8 萬桶）。`opt.timeNow`（測試掛鉤）為 `NaN`、`±Infinity` 或 Date 之極值亦同。本版起：
