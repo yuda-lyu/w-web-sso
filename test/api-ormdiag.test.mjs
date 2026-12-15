@@ -244,7 +244,7 @@ describe('api-ormdiag w-serv-orm 診斷輸出導入 srLog 與外來值入口遮�
         }
     })
 
-    it('ORMDIAG-003 資料表 select 以回顯寄信密碼之 Error reject: RPC 回應、srLog(kpfun-error)與 stdout 皆不含該憑證之回顯, 診斷文字保留', async function() {
+    it('ORMDIAG-003 資料表 select 以回顯寄信密碼之 Error reject: RPC 回應、srLog(kpfun-error)與 stdout 皆不含該憑證之回顯, srLog 只寫類別摘要(D6)', async function() {
         //spec(dspec D3): 本套件直接呼叫之資料表 reject(外來值)含憑證者, 進入本套件時遮罩; 回給遠端之回應與日誌不含憑證
         //路徑: createUser 於 users 表鎖內 woItems.users.select() 未 catch → reject(err) 經 cst.setWithFree、kpfun 集中出口回遠端
         this.timeout(60000)
@@ -261,21 +261,21 @@ describe('api-ormdiag w-serv-orm 診斷輸出導入 srLog 與外來值入口遮�
         assert.strictEqual(r.ok, false)
         let resp = JSON.stringify(r.raw)
         assert.ok(!resp.includes(ECHO), `回應不得含憑證回顯: ${resp}`)
-        //srLog: kpfun 集中出口恰多一筆, key(Error.message)保留診斷文字、不含憑證回顯
+        //srLog: kpfun 集中出口恰多一筆, key 只含 Error 之類別摘要(D6: 後端/驅動錯誤原文不寫入 log), 不含診斷原文與憑證回顯
         let errs = await waitLogs((o) => o.event === 'kpfun-error' && o.fun === 'createUser', nBefore + 1)
         assert.strictEqual(errs.length, nBefore + 1, JSON.stringify(errs))
         let key = errs[errs.length - 1].key
-        assert.ok(key.includes('driver auth failed'), `保留診斷文字: ${key}`)
+        assert.strictEqual(key, '(Error)', `Error 物件之 key 只寫類別摘要: ${key}`) //spec(D6): 後端/DB 錯誤原文不寫, 改記 getDiagBriefErr 之摘要
+        assert.ok(!key.includes('driver auth failed'), `key 不得含驅動錯誤原文: ${key}`)
         assert.ok(!key.includes(ECHO), `key 不得含憑證回顯: ${key}`)
-        //Error 物件之 key 取其 message(與修前 isErr 分支同; 改以 String(err) 會多出 'Error: ' 前綴)
-        assert.ok(!/^[A-Za-z]*Error:/.test(key), `key 取 Error.message, 不帶類別前綴: ${key}`)
         await sleep(500)
         assert.ok(!JSON.stringify(readLogs()).includes(ECHO), 'srLog 全部紀錄不含憑證回顯')
         assert.ok(!stdout.slice(linesBefore).includes(ECHO), 'stdout 不含憑證回顯')
     })
 
-    it('ORMDIAG-004 HTTP 端點(GET /api/logoutByToken)之資料表 reject 含憑證: 回遠端之 msg 與 srLog 皆已遮罩', async function() {
+    it('ORMDIAG-004 HTTP 端點(GET /api/logoutByToken)之資料表 reject 含憑證: 回遠端之 msg 已遮罩, srLog 之 api-error 只寫類別摘要', async function() {
         this.timeout(60000)
+        let nBefore = readLogs().filter((o) => o.event === 'api-error' && o.key === '(Error)').length
         fs.writeFileSync(REJECT_FILE, 'on')
         let body = null
         try {
@@ -289,9 +289,12 @@ describe('api-ormdiag w-serv-orm 診斷輸出導入 srLog 與外來值入口遮�
         let s = JSON.stringify(body)
         assert.ok(s.includes('driver auth failed'), `保留診斷文字: ${s}`)
         assert.ok(!s.includes(ECHO), `回應不得含憑證回顯: ${s}`)
-        let errs = await waitLogs((o) => o.event === 'api-error' && typeof o.key === 'string' && o.key.includes('driver auth failed'), 1)
-        assert.strictEqual(errs.length, 1)
-        assert.ok(!errs[0].key.includes(ECHO), `api-error 不得含憑證回顯: ${errs[0].key}`)
+        //srLog(D6): reject 原值為 Error, key 只寫 getDiagBriefErr 之類別摘要, 不含驅動錯誤原文與憑證回顯
+        let errs = await waitLogs((o) => o.event === 'api-error' && o.key === '(Error)', nBefore + 1)
+        assert.strictEqual(errs.length, nBefore + 1, JSON.stringify(errs))
+        let sErr = JSON.stringify(errs[errs.length - 1])
+        assert.ok(!sErr.includes('driver auth failed'), `api-error 不得含驅動錯誤原文: ${sErr}`)
+        assert.ok(!sErr.includes(ECHO), `api-error 不得含憑證回顯: ${sErr}`)
         await sleep(500)
         assert.ok(!JSON.stringify(readLogs()).includes(ECHO), 'srLog 全部紀錄不含憑證回顯')
     })

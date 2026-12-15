@@ -18,7 +18,7 @@ import ot from 'dayjs'
 import ds from '../src/schema/index.mjs'
 import hashPassword from '../server/hashPassword.mjs'
 import procLang from '../server/procLang.mjs'
-import { keysUserQuery, maskKv, capText, LOG_TEXT_MAX } from '../server/srLog.mjs'
+import { keysUserQuery, maskKv, logText, LOG_TEXT_OPT } from '../server/srLog.mjs'
 import { mkOpt, buildProc, mkSrLog, mkTable, mkProcOrm } from './tools/unitProc.mjs'
 
 
@@ -141,14 +141,17 @@ describe('以使用端給定之欄位名查使用者——白名單 id / account
         assert.deepStrictEqual(r2, { ok: true, v: null }, 'name 重複 → 視同無權限(null)')
     })
 
-    it('QK-007 _getGenUserByKV 之 debug 記錄: valueUser 以 maskKv 遮罩(非識別欄之值可能即憑證); 識別欄照記供追查', async function() {
+    it('QK-007 _getGenUserByKV 之 debug 記錄: valueUser 以 maskKv 處理(D6: id / account 原文、email / name 只給形狀、其餘欄之值可能即憑證而遮罩)', async function() {
         let secret = 'TV-SECRET-OF-ZUSER-0123456789'
         let missing = 'TV-MISSING-SECRET-ABCDEFGHIJ'
         let dup = 'TV-DUP-SECRET-KLMNOPQRSTUV'
         let dupName = 'dup-name-0123456789-plain'
+        let dupEmail = 'dup-mail-0123456789@example.com'
+        let missingEmail = 'missing-mail-0123456789@example.com'
         let env = mkEnv([
             { id: 'u-d1', account: 'd1', ext: { tokenVerify: dup } }, { id: 'u-d2', account: 'd2', ext: { tokenVerify: dup } },
             { id: 'u-n1', account: 'n1', ext: { name: dupName } }, { id: 'u-n2', account: 'n2', ext: { name: dupName } },
+            { id: 'u-e1', account: 'e1', ext: { email: dupEmail } }, { id: 'u-e2', account: 'e2', ext: { email: dupEmail } },
         ])
         //userNotFound: 非識別欄、查無
         let r1 = await run(() => env.p.getGenUserByKV('tokenVerify', missing))
@@ -162,9 +165,16 @@ describe('以使用端給定之欄位名查使用者——白名單 id / account
         //userDuplicate: 識別欄、重複(照記; 與 userNotFound 之識別欄對稱)
         let r4 = await run(() => env.p.getGenUserByKV('name', dupName))
         assert.strictEqual(r4.ok, false)
+        //userNotFound / userDuplicate: email 查詢(個資, 兩個分支皆只給形狀)
+        let r5 = await run(() => env.p.getGenUserByKV('email', missingEmail))
+        assert.strictEqual(r5.ok, false)
+        let r6 = await run(() => env.p.getGenUserByKV('email', dupEmail))
+        assert.strictEqual(r6.ok, false)
         let ds1 = env.srLog.logs.debug.filter((o) => o.event === 'fun-getGenUserByKV')
-        assert.strictEqual(ds1.length, 4)
-        let [a, b, c, d4] = ds1
+        assert.strictEqual(ds1.length, 6)
+        let [a, b, c, d4, e5, e6] = ds1
+        assert.deepStrictEqual([e5.key, e5.keyUser, e5.valueUser], ['userNotFound', 'email', '(string)'], 'email 查無只給形狀')
+        assert.deepStrictEqual([e6.key, e6.keyUser, e6.valueUser], ['userDuplicate', 'email', '(string)'], 'email 重複只給形狀')
         assert.strictEqual(a.key, 'userNotFound')
         assert.strictEqual(b.key, 'userDuplicate')
         assert.strictEqual(c.key, 'userNotFound')
@@ -177,18 +187,27 @@ describe('以使用端給定之欄位名查使用者——白名單 id / account
         for (let s of [missing, dup, secret]) {
             assert.ok(!text.includes(s), `srLog 不得含完整查詢值 ${s.slice(0, 8)}…`)
         }
-        //識別欄照記
+        //spec(D6): account 為目標帳號, 可原文
         assert.strictEqual(c.valueUser, 'nobody-here')
         assert.strictEqual(c.keyUser, 'account')
         assert.strictEqual(d4.key, 'userDuplicate')
-        assert.strictEqual(d4.valueUser, dupName, '識別欄(name)之重複亦照記原值')
-        //maskKv 對近似名稱(大小寫不同、前後空白、控制字元)一律視為非識別欄而遮罩(外審 agy-opus 之格); 四個識別欄原樣
-        for (let k of ['ID', 'Id', 'account ', ' account', 'EMAIL', 'Name', 'name\n', 'constructor', '__proto__', 'userId', 'token', '']) {
+        //spec(D6): 以 name 查詢之值(重複列之值)只給形狀, 不寫原值
+        assert.strictEqual(d4.valueUser, '(string)', 'name 之重複只給形狀')
+        assert.ok(!text.includes(dupName), 'srLog 不得含 name 之查詢值')
+        assert.ok(!text.includes(dupEmail) && !text.includes(missingEmail), 'srLog 不得含 email 之查詢值')
+        //maskKv 對近似名稱(大小寫不同、前後空白、控制字元)一律視為非識別欄而遮罩(外審 agy-opus 之格)
+        for (let k of ['ID', 'Id', 'account ', ' account', 'constructor', '__proto__', 'userId', 'token', '']) {
             assert.notStrictEqual(maskKv(k, secret), secret, `maskKv(${JSON.stringify(k)}) 應遮罩`)
             assert.ok(maskKv(k, secret).includes('(len='), `maskKv(${JSON.stringify(k)}) 應為遮罩形式`)
         }
+        //email / name 之大小寫與近似變體(外審 sol#6): 白名單外, 但屬個資, 只給形狀(不給 maskDiagToken 之頭尾字元)
+        for (let k of ['EMAIL', 'Name', 'name\n']) {
+            assert.strictEqual(maskKv(k, secret), '(string)', `maskKv(${JSON.stringify(k)}) 應只給形狀`)
+        }
+        //四個識別欄: id、account 原文; email、name 只給形狀(D6)
         for (let k of keysUserQuery) {
-            assert.strictEqual(maskKv(k, secret), secret, `maskKv(${k}) 識別欄應原樣`)
+            let want = (k === 'email' || k === 'name') ? '(string)' : secret
+            assert.strictEqual(maskKv(k, secret), want, `maskKv(${k})`)
         }
         for (let k of [undefined, null, 1, {}, ['id']]) {
             assert.notStrictEqual(maskKv(k, secret), secret, `maskKv(非字串欄位名) 應遮罩`)
@@ -225,27 +244,30 @@ describe('以使用端給定之欄位名查使用者——白名單 id / account
         assert.ok(text.includes('keyUser (string)'), '名單外之欄位名(tokenVerify)只給形狀摘要')
     })
 
-    it('QK-009 log 衛生(規則 6): 使用端可控之 key 與識別欄 value 寫入 log 前置換控制字元並限制長度, 短字串原樣; 非識別欄仍 maskToken', async function() {
-        assert.strictEqual(LOG_TEXT_MAX, 256)
+    it('QK-009 log 衛生(規則 6, D6): 使用端可控之 key 與 id / account 之 value 寫入 log 前單行化並限制長度(wsemi maskDiagText), 短字串原樣; 非字串只給形狀; 非識別欄仍遮罩(wsemi maskDiagToken)', async function() {
+        assert.deepStrictEqual({ ...LOG_TEXT_OPT }, { oneline: true, maxLen: 256 })
         //短字串原樣
         for (let s of ['abc', 'user@example.com', 'id-0123', 'x'.repeat(256)]) {
-            assert.strictEqual(capText(s), s)
+            assert.strictEqual(logText(s), s)
         }
-        //控制字元(< 32、127)置換為 ?
-        assert.strictEqual(capText('a\r\nb\u0000c\u007fd'), 'a??b?c?d')
-        //超過上限: 截斷並附 ...(len=N)
-        assert.strictEqual(capText('y'.repeat(257)), `${'y'.repeat(256)}...(len=257)`)
-        assert.strictEqual(capText('z'.repeat(5000)), `${'z'.repeat(256)}...(len=5000)`)
-        //長度以原字串計(控制字元置換不改長度)
-        assert.strictEqual(capText(`\n${'w'.repeat(300)}`), `?${'w'.repeat(255)}...(len=301)`)
-        //非字串原樣(不拋錯)
-        for (let v of [undefined, null, 1, true, ['id']]) {
-            assert.strictEqual(capText(v), v)
-        }
-        //maskKv: 識別欄 → capText; 非識別欄 → 遮罩(maskToken, 不外露中段)
+        //控制字元(< 32、127)換成 ?, 換行(含 \r\n)收斂成單一空白而不外露換行(單行化)
+        assert.strictEqual(logText('a\r\nb\u0000c\u007fd'), 'a b?c?d')
+        assert.ok(!/[\r\n]/.test(logText('a\nb\rc\r\nd')), 'log 不得含換行')
+        //雙向字元(U+202E)與 C1 控制字元(U+0085)亦換成 ?
+        assert.strictEqual(logText('ab\u{202e}cd\u0085ef'), 'ab?cd?ef')
+        //超過上限: 截斷為 256 字並附 ...
+        assert.strictEqual(logText('y'.repeat(257)), `${'y'.repeat(256)}...`)
+        assert.strictEqual(logText('z'.repeat(5000)), `${'z'.repeat(256)}...`)
+        //前導空白(含換行)收斂後再計長
+        assert.strictEqual(logText(`\n${'w'.repeat(300)}`), `${'w'.repeat(256)}...`)
+        //非字串只給形狀(不原樣回傳, 不拋錯)
+        assert.deepStrictEqual([undefined, null, 1, true, ['id'], { a: 1 }].map((v) => logText(v)), ['(undefined)', '(null)', '(number)', '(boolean)', '(array, length=1)', '(keys: a)'])
+        //maskKv: id / account → logText; email / name → 形狀; 非識別欄 → 遮罩(不外露中段)
         assert.strictEqual(maskKv('account', 'bob'), 'bob')
-        assert.strictEqual(maskKv('account', 'a'.repeat(5000)), `${'a'.repeat(256)}...(len=5000)`)
-        assert.strictEqual(maskKv('name', 'n\nm'), 'n?m')
+        assert.strictEqual(maskKv('account', 'a'.repeat(5000)), `${'a'.repeat(256)}...`)
+        assert.strictEqual(maskKv('id', 'i\nd'), 'i d')
+        assert.strictEqual(maskKv('name', 'n\nm'), '(string)')
+        assert.strictEqual(maskKv('email', 'a@b.c'), '(string)')
         assert.ok(maskKv('tokenVerify', 'S'.repeat(5000)).length < 40)
         //procCore debug 記錄之 keyUser: 使用端可控, 同樣受限
         let env = mkEnv()
@@ -254,7 +276,7 @@ describe('以使用端給定之欄位名查使用者——白名單 id / account
         assert.strictEqual(r.ok, false)
         let rec = env.srLog.logs.debug.find((o) => o.event === 'fun-getGenUserByKV')
         assert.ok(rec)
-        assert.strictEqual(rec.keyUser, `${'k'.repeat(256)}...(len=5000)`)
+        assert.strictEqual(rec.keyUser, `${'k'.repeat(256)}...`)
         assert.ok(JSON.stringify(rec).length < 800, 'debug 記錄長度')
     })
 
@@ -293,13 +315,14 @@ describe('查詢欄位名白名單之站點守門 (R-QKEY-01)', function() {
         assert.ok(/import \{[^}]*keysUserQuery[^}]*\} from '\.\/srLog\.mjs'/.test(core), 'procCore 應自 srLog.mjs 匯入 keysUserQuery')
     })
 
-    it('SITE-QK-003 key 寫入 log 前經 capText: WWebSso 兩入口之 srLog.info、procCore 兩處 debug(keyUser); maskKv 識別欄分支經 capText', function() {
+    it('SITE-QK-003 key 寫入 log 前經 logText: WWebSso 兩入口之 srLog.info、procCore 兩處 debug(keyUser); maskKv 識別欄分支經 logText(id、account)或 getDiagShape(email、name)', function() {
         let web = codeOf('server/WWebSso.mjs')
-        assert.strictEqual((web.match(/srLog\.info\(\{ event: '(api\/getSsoUserInfor|kpfun-getUserInfor)', token: maskToken\(token\), key: capText\(key\), value: valueLog \}\)/g) || []).length, 2)
+        assert.strictEqual((web.match(/srLog\.info\(\{ event: '(api\/getSsoUserInfor|kpfun-getUserInfor)', token: maskDiagToken\(token\), key: logText\(key\), value: valueLog \}\)/g) || []).length, 2)
         let core = codeOf('server/procCore.mjs')
-        assert.strictEqual((core.match(/keyUser: capText\(keyUser\)/g) || []).length, 2)
+        assert.strictEqual((core.match(/keyUser: logText\(keyUser\)/g) || []).length, 2)
         let log = codeOf('server/srLog.mjs')
-        assert.ok(/return capText\(value\)/.test(log), 'maskKv 識別欄分支應經 capText')
+        assert.ok(/logText\(value\)/.test(log), 'maskKv 之 id / account 分支應經 logText')
+        assert.ok(/getDiagShape\(value\)/.test(log), 'maskKv 之 email / name 分支應只給形狀')
     })
 
     it('SITE-QK-002 src/ 之對外 helper 無 indexOf 子字串檢查查詢參數(一律經 hasUrlParam)', function() {

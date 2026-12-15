@@ -536,7 +536,7 @@ async function run(plan, opt = {}) {
                     cacheDir.delete(f.name)
                 }
                 if (srLog && isfun(srLog.warn)) {
-                    srLog.warn({ event: 'fun-staLogs', key: 'staLogsFileSkipped', name: f.name, err })
+                    srLog.warn({ event: 'fun-staLogs', key: 'staLogsFileSkipped', name: f.name }) //err 原文(單檔掃描之錯誤訊息, 可能含檔案內容片段或路徑)不入 log, 仍留於回傳之 stat.errors (D6; scanFiles 之回傳形狀不改, 故無法在此取得錯誤類別摘要)
                 }
             }
         }

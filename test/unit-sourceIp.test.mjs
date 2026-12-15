@@ -91,7 +91,7 @@ describe('來源 IP 之取值 (R-IP-01, ADR-089)', function() {
             let ws = warns(env.srLog)
             assert.strictEqual(ws.length, 1, v.slice(0, 30))
             assert.strictEqual(ws[0].len, v.length)
-            assert.strictEqual(ws[0].preview, v.slice(0, 64))
+            assert.strictEqual(ws[0].preview, v.length > 64 ? `${v.slice(0, 64)}...` : v, 'preview 為單行化、限長 64 code point(超過接 ...)之原值(maskDiagText, 外審 sol#3)')
             assert.strictEqual(ws[0].ip, SOCK)
             assert.strictEqual(ws[0].suppressed, 0)
             //spec: log 物件不帶完整原值(超長字串只留 64 字元預覽)
@@ -247,7 +247,7 @@ describe('來源 IP 之取值 (R-IP-01, ADR-089)', function() {
         assert.deepStrictEqual(unhandled, [])
     })
 
-    it('IP-U-009 preview 之控制字元置換為 ?(同 maskToken 之 log 衛生), len 為原長', function() {
+    it('IP-U-009 preview 之控制字元置換為 ?(wsemi maskDiagCtrl 之 log 衛生), len 為原長', function() {
         let env = mkEnv()
         let v = `\u0001ab\u007fc\u001bd`
         assert.strictEqual(env.pp.getIpByHeaders(mkReq(v)), SOCK)
@@ -314,7 +314,7 @@ describe('來源 IP 之取值 (R-IP-01, ADR-089)', function() {
             let ws = warns(env.srLog)
             assert.strictEqual(ws.length, 1, raw.slice(0, 30))
             assert.strictEqual(ws[0].len, raw.trim().length, raw.slice(0, 30))
-            assert.strictEqual(ws[0].preview, raw.trim().slice(0, 64), raw.slice(0, 30))
+            assert.strictEqual(ws[0].preview, raw.trim().length > 64 ? `${raw.trim().slice(0, 64)}...` : raw.trim(), raw.slice(0, 30))
             assert.strictEqual(ws[0].ip, SOCK)
         }
     })

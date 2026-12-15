@@ -135,6 +135,14 @@ describe('procCore 之身分解析與用途語意 (ADR-095)', function() {
         assert.strictEqual(await errOf(env.p.checkToken('tk-t-as-r', { fun: isAdminFun, perm: 'readTokens' })), 'tokenExpired', '缺 perm')
         assert.strictEqual(await gate('tk-t-bad'), 'tokenExpired', '未登錄之用途值')
         assert.strictEqual(await errOf(env.p.checkToken('tk-t-bad')), 'tokenExpired')
+
+        //[D6 第 18 行、外審 sl207] 用途值未登錄之失敗紀錄: 事件、結果鍵照記, 權杖只留遮罩(頭尾一字與長度), 不寫原文 tk-t-bad
+        let bad = env.srLog.logs.warn.filter((o) => o.key === 'appTokenUsageInvalid')
+        assert.strictEqual(bad.length, 2, 'gate 一次與直接呼叫一次, 各記一筆')
+        for (let o of bad) {
+            assert.deepStrictEqual(o, { event: 'fun-checkToken', key: 'appTokenUsageInvalid', token: 't...d(len=8)' })
+        }
+        assert.ok(!JSON.stringify(env.srLog.logs).includes('tk-t-bad'), '原文權杖不得出現在任何 srLog 呼叫')
     })
 
     it('AU-14 [決定 4] refreshToken: 應用系統金鑰一律 tokenAppNoRefresh(不給期限), timeEnd 不變; 使用者 token 照常; 使用者不可用者不得續期', async function() {
@@ -275,6 +283,20 @@ describe('procCore 之身分解析與用途語意 (ADR-095)', function() {
             env.tokens.insert = async () => Promise.reject(bad)
             assert.strictEqual(await errOf(env.p.createAppToken({ name: 'k', usage: 'system', perms: [] }, { operatorId: 'u-admin' })), 'tokenAppCreateFailed', `reject(${String(bad)})`)
             assert.strictEqual(env.tokens.kp.size, n0)
+        }
+    })
+
+    it('AU-24 [D6 第 17 行、外審 sl207] createAppToken 寫入失敗之紀錄只留錯誤類別摘要(經 procOrm 後一律為字串 reject, 即 (string)), 後端錯誤原文(含欄位值)不落檔', async function() {
+        let cases = [
+            [new Error('INSERT-SECRET-4417 duplicate key value'), '(string)'],
+            ['INSERT-SECRET-4418 duplicate key value', '(string)'],
+        ]
+        for (let [bad, brief] of cases) {
+            let env = mkEnvSso()
+            env.tokens.insert = async () => Promise.reject(bad)
+            assert.strictEqual(await errOf(env.p.createAppToken({ name: 'k', usage: 'system', perms: [] }, { operatorId: 'u-admin' })), 'tokenAppCreateFailed')
+            assert.deepStrictEqual(env.srLog.logs.error.filter((o) => o.event === 'fun-createAppToken'), [{ event: 'fun-createAppToken', key: 'tokenAppCreateFailed', usage: 'system', err: brief }], String(bad))
+            assert.ok(!JSON.stringify(env.srLog.logs).includes('INSERT-SECRET'), '後端錯誤原文不得出現在任何 srLog 呼叫')
         }
     })
 

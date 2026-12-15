@@ -41,6 +41,8 @@ import nowms2str from 'wsemi/src/nowms2str.mjs'
 import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import getDiag from 'wsemi/src/getDiag.mjs'
 import getDiagShape from 'wsemi/src/getDiagShape.mjs'
+import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
+import maskDiagToken from 'wsemi/src/maskDiagToken.mjs'
 import clearXSS from 'wsemi/src/clearXSS.mjs'
 import ds from '../src/schema/index.mjs'
 import * as s from '../src/plugins/mShare.mjs'
@@ -48,7 +50,7 @@ import hashPassword, { verifyPassword } from './hashPassword.mjs'
 import genRandomPassword from './genRandomPassword.mjs'
 import createLockSave from './lockSave.mjs'
 import ormWrite from './ormWrite.mjs'
-import { maskToken, maskKv, keysUserQuery, capText, logKey } from './srLog.mjs'
+import { LOG_ERR_OPT, logText, maskKv, keysUserQuery, logKey } from './srLog.mjs'
 import { hasAppPerm, isAppPermsValue, normAppPerms } from '../src/appPerms.mjs'
 import { getAppUsage, getAppId, isAppUsageValue, isAppIdLike, isLegacyAppToken, classifyLegacyAppToken, keyAppUsageRetired } from '../src/appUsage.mjs'
 import contracts from '../src/writeContracts/index.mjs'
@@ -270,7 +272,7 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
         //check
         if (nus === 0) {
             if (srLog && isfun(srLog.debug)) {
-                srLog.debug({ event: 'fun-getGenUserByKV', key: 'userNotFound', keyUser: capText(keyUser), valueUser: maskKv(keyUser, valueUser) }) //非識別欄之值可能即憑證, 與上方 console 同遮罩 (R-QKEY-01)
+                srLog.debug({ event: 'fun-getGenUserByKV', key: 'userNotFound', keyUser: logText(keyUser), valueUser: maskKv(keyUser, valueUser) }) //id / account 可原文, email / name 只記形狀, 其餘欄之值可能即憑證經 maskDiagToken (R-QKEY-01, D6)
             }
             return Promise.reject(`can not find the user by ${keyUser}`)
         }
@@ -278,7 +280,7 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
         //check
         if (nus >= 2) {
             if (srLog && isfun(srLog.debug)) {
-                srLog.debug({ event: 'fun-getGenUserByKV', key: 'userDuplicate', keyUser: capText(keyUser), valueUser: maskKv(keyUser, valueUser) }) //同上 (R-QKEY-01)
+                srLog.debug({ event: 'fun-getGenUserByKV', key: 'userDuplicate', keyUser: logText(keyUser), valueUser: maskKv(keyUser, valueUser) }) //同上 (R-QKEY-01, D6)
             }
             return Promise.reject(`duplicate ${keyUser}`)
         }
@@ -633,7 +635,7 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
             }
             return { kind: 'appSystem', id: u.id, user: u }
         }
-        srLog.warn({ event: 'fun-checkToken', key: 'appTokenUsageInvalid', token: maskToken(get(tk, 'token', '')) })
+        srLog.warn({ event: 'fun-checkToken', key: 'appTokenUsageInvalid', token: maskDiagToken(get(tk, 'token', '')) })
         return Promise.reject('invalid app token usage') //用途值未登錄: fail closed
     }
 
@@ -786,7 +788,7 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
 
             //warn, 記錄缺權限之拒絕供稽核與介接排錯(對外仍統一回 tokenExpired, ADR-006); userId 為建立者(稽核), 不當身分使用
             if (!b2) {
-                srLog.warn({ event: 'fun-checkToken', key: 'appTokenPermDenied', token: maskToken(get(tk, 'token', '')), userId: get(tk, 'userId', ''), perm })
+                srLog.warn({ event: 'fun-checkToken', key: 'appTokenPermDenied', token: maskDiagToken(get(tk, 'token', '')), userId: get(tk, 'userId', ''), perm })
             }
 
         }
@@ -836,7 +838,7 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
         let b = await _checkTokenByObj(tk, opt)
 
         //info
-        srLog.info({ event: 'fun-checkToken', token: maskToken(token), userId, res: b })
+        srLog.info({ event: 'fun-checkToken', token: maskDiagToken(token), userId, res: b })
 
         //logshow
         if (!b) {
@@ -954,7 +956,7 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
 
         //應用系統金鑰不給期限, 無續期可言: 一律拒絕(固定錯誤鍵, ADR-095; 原會把 timeEnd 改為「現在＋登入效期」而縮短之, S-3)
         if (get(tk, 'isApp', '') === 'y') {
-            srLog.warn({ event: 'fun-refreshToken', key: 'tokenAppNoRefresh', token: maskToken(token) })
+            srLog.warn({ event: 'fun-refreshToken', key: 'tokenAppNoRefresh', token: maskDiagToken(token) })
             return Promise.reject('tokenAppNoRefresh')
         }
 
@@ -1008,7 +1010,7 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
             console.log('err', diag.brief(errTemp)) //procOrm 之 reject 訊息含失敗筆主鍵, 不印原文
             // console.log(`token`, token)
             console.log(`can not update timeEnd for token`)
-            srLog.error({ event: 'fun-refreshToken-save', token: maskToken(token), err: getErrorMessage(errTemp) })
+            srLog.error({ event: 'fun-refreshToken-save', token: maskDiagToken(token), err: getDiagBriefErr(errTemp, LOG_ERR_OPT) })
             return Promise.reject(`can not update timeEnd for token`)
         }
 
@@ -1087,7 +1089,7 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
         }
 
         //info
-        srLog.info({ event: 'fun-logout', token: maskToken(token), userId })
+        srLog.info({ event: 'fun-logout', token: maskDiagToken(token), userId })
 
         return true
     }
@@ -1214,7 +1216,7 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
             //寫入失敗時 procOrm 之原文不回前端, 記 log 後改回語系鍵 (ADR-034, ADR-080)
             await procOrm(u.id, 'users', 'insert', [u])
                 .catch((err) => {
-                    srLog.error({ event: 'fun-createUser-insert', key: 'userRegistrationFailed', account, err: getErrorMessage(err) })
+                    srLog.error({ event: 'fun-createUser-insert', key: 'userRegistrationFailed', account: logText(account), err: getDiagBriefErr(err, LOG_ERR_OPT) })
                     return Promise.reject('userRegistrationFailed')
                 })
         }))
@@ -1298,7 +1300,7 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
 
             //check
             if (errTemp !== null) {
-                srLog.error({ event: 'fun-verifyEmail-save', key: 'verifyEmailFailed', userId: user.id, err: getErrorMessage(errTemp) })
+                srLog.error({ event: 'fun-verifyEmail-save', key: 'verifyEmailFailed', userId: user.id, err: getDiagBriefErr(errTemp, LOG_ERR_OPT) })
                 return Promise.reject('verifyEmailFailed')
             }
 
@@ -1383,7 +1385,7 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
 
             //check
             if (errTemp !== null) {
-                srLog.error({ event: 'fun-resendVerifyEmail-save', key: 'userRegistrationResendFailed', userId, err: getErrorMessage(errTemp) })
+                srLog.error({ event: 'fun-resendVerifyEmail-save', key: 'userRegistrationResendFailed', userId, err: getDiagBriefErr(errTemp, LOG_ERR_OPT) })
                 return Promise.reject('userRegistrationResendFailed')
             }
 
@@ -1484,7 +1486,7 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
         //actor, 改密碼之對象為權杖所代表之使用者本人: 使用者 token、使用者用途(所綁使用者, 須舊密碼)可; 系統服務用途不綁使用者, 無本人可改, 一律拒絕 (ADR-095)
         let actor = await getActorByToken(token)
         if (actor.kind === 'appSystem') {
-            srLog.warn({ event: 'fun-changePassword', key: 'tokenUserOnly', token: maskToken(token) })
+            srLog.warn({ event: 'fun-changePassword', key: 'tokenUserOnly', token: maskDiagToken(token) })
             return Promise.reject('tokenUserOnly')
         }
         let userId = actor.id
@@ -1562,7 +1564,7 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
                         errRevoke = err
                     })
                 if (revokeFailed) {
-                    srLog.error({ event: 'fun-changePassword-revokeSessions', key: 'userChangePasswordFail', userId, err: getErrorMessage(errRevoke) })
+                    srLog.error({ event: 'fun-changePassword-revokeSessions', key: 'userChangePasswordFail', userId, err: getDiagBriefErr(errRevoke, LOG_ERR_OPT) })
                     return Promise.reject('userChangePasswordFail')
                 }
                 srLog.info({ event: 'fun-changePassword-revokeSessions', userId, nRevoked })
@@ -1581,7 +1583,7 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
 
                 //check
                 if (errTemp !== null) {
-                    srLog.error({ event: 'fun-changePassword-save', key: 'userChangePasswordFail', userId, err: getErrorMessage(errTemp) })
+                    srLog.error({ event: 'fun-changePassword-save', key: 'userChangePasswordFail', userId, err: getDiagBriefErr(errTemp, LOG_ERR_OPT) })
                     return Promise.reject('userChangePasswordFail')
                 }
 
@@ -1625,7 +1627,7 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
                 console.log('err', diag.brief(err))
 
                 //error (不記任何密碼明文; ADR-014 連 hash 都不該外洩)
-                srLog.error({ event: 'fun-changePassword-sendEmail', token: maskToken(token), lang, err: getErrorMessage(err) })
+                srLog.error({ event: 'fun-changePassword-sendEmail', token: maskDiagToken(token), lang: logKey(lang, Object.keys(kpLang)), err: getDiagBriefErr(err, LOG_ERR_OPT) })
 
             }
 
@@ -1719,10 +1721,10 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
                         errRevoke = err
                     })
                 if (revokeFailed) {
-                    srLog.error({ event: 'fun-adminResetUserPassword-revokeSessions', key: 'adminResetPasswordFailed', token: maskToken(token), targetUserId, err: getErrorMessage(errRevoke) })
+                    srLog.error({ event: 'fun-adminResetUserPassword-revokeSessions', key: 'adminResetPasswordFailed', token: maskDiagToken(token), targetUserId: logText(targetUserId), err: getDiagBriefErr(errRevoke, LOG_ERR_OPT) })
                     return Promise.reject('adminResetPasswordFailed')
                 }
-                srLog.info({ event: 'fun-adminResetUserPassword-revokeSessions', targetUserId, nRevoked })
+                srLog.info({ event: 'fun-adminResetUserPassword-revokeSessions', targetUserId: logText(targetUserId), nRevoked })
 
                 //save (含 isForceChangePw='y')
                 //逐筆檢查(ADR-080): 寫入失敗即 reject, 不記節流、不寄出未生效之新密碼
@@ -1738,7 +1740,7 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
 
                 //check
                 if (errTemp !== null) {
-                    srLog.error({ event: 'fun-adminResetUserPassword-save', key: 'adminResetPasswordFailed', token: maskToken(token), targetUserId, err: getErrorMessage(errTemp) })
+                    srLog.error({ event: 'fun-adminResetUserPassword-save', key: 'adminResetPasswordFailed', token: maskDiagToken(token), targetUserId: logText(targetUserId), err: getDiagBriefErr(errTemp, LOG_ERR_OPT) })
                     return Promise.reject('adminResetPasswordFailed')
                 }
 
@@ -1753,7 +1755,7 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
 
                 if (!isestr(targetEmail)) {
                     //email 缺失就不寄, 但密碼已重設; admin 須由其他管道告知
-                    srLog.error({ event: 'fun-adminResetUserPassword-noEmail', token: maskToken(token), targetUserId })
+                    srLog.error({ event: 'fun-adminResetUserPassword-noEmail', token: maskDiagToken(token), targetUserId: logText(targetUserId) })
                 }
                 else {
 
@@ -1784,7 +1786,7 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
             catch (err) {
                 console.log('err', diag.brief(err))
                 //僅記 log, 不記明文密碼
-                srLog.error({ event: 'fun-adminResetUserPassword-sendEmail', token: maskToken(token), targetUserId, err: getErrorMessage(err) })
+                srLog.error({ event: 'fun-adminResetUserPassword-sendEmail', token: maskDiagToken(token), targetUserId: logText(targetUserId), err: getDiagBriefErr(err, LOG_ERR_OPT) })
             }
 
             return { state: 'success' }
@@ -2410,7 +2412,7 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
                             let userId = get(row, 'id', '')
                             await revokeTokensByUserIdLocked(userId, { includeAppUser: true }) //刪除使用者: 其登入 token 與綁其之使用者用途金鑰皆撤銷, 系統服務用途金鑰不動 (ADR-095)
                                 .catch((err) => {
-                                    srLog.error({ event: 'fun-updateTabItems-revokeTokenOnDelete', userId, err: getErrorMessage(err) })
+                                    srLog.error({ event: 'fun-updateTabItems-revokeTokenOnDelete', userId: logText(userId), err: getDiagBriefErr(err, LOG_ERR_OPT) }) //userId 取自請求之列(可原文, 單行化限長); err 之原文含失敗筆之 token 主鍵, 只記摘要(D6)
                                 })
                         }
                         for (let row of rows) {
@@ -2420,7 +2422,7 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
                             let userId = get(row, 'id', '')
                             await revokeTokensByUserIdLocked(userId, { includeAppUser: true }) //停用使用者: 同上 (停用後重新啟用不恢復已撤銷之金鑰)
                                 .catch((err) => {
-                                    srLog.error({ event: 'fun-updateTabItems-revokeTokenOnDisable', userId, err: getErrorMessage(err) })
+                                    srLog.error({ event: 'fun-updateTabItems-revokeTokenOnDisable', userId: logText(userId), err: getDiagBriefErr(err, LOG_ERR_OPT) }) //同 revokeTokenOnDelete
                                 })
                         }
                     }
@@ -2432,7 +2434,7 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
 
                     //check, 寫入階段失敗一律回 saveWriteFail, procOrm 原文(含失敗筆主鍵)僅記 log (ADR-034, ADR-080)
                     if (errWrite !== null) {
-                        srLog.error({ event: 'fun-updateTabItems-write', key: 'saveWriteFail', woName, err: getErrorMessage(errWrite) })
+                        srLog.error({ event: 'fun-updateTabItems-write', key: 'saveWriteFail', woName, err: getDiagBriefErr(errWrite, LOG_ERR_OPT) })
                         return Promise.reject('saveWriteFail')
                     }
 
@@ -2452,7 +2454,7 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
 
             //rowsInvalid: 庫內讀出之列主鍵重複或缺漏, 屬伺服端資料錯誤(重新載入無法解決), 記 log 後回伺服端錯誤鍵
             if (getRejectKey(err) === 'rowsInvalid') {
-                srLog.error({ event: 'fun-updateTabItems-rowsInvalid', key: 'anUnexpectedErrorOccurred', woName, err: getErrorMessage(err) })
+                srLog.error({ event: 'fun-updateTabItems-rowsInvalid', key: 'anUnexpectedErrorOccurred', woName, err: getDiagBriefErr(err, LOG_ERR_OPT) })
                 return Promise.reject('anUnexpectedErrorOccurred')
             }
 
@@ -2882,7 +2884,7 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
             })
             .catch((err) => {
                 legacyPm = null
-                srLog.error({ event: 'fun-migrateLegacyAppTokens', key: 'tokenAppLegacyMigrateFailed', err: getErrorMessage(err) })
+                srLog.error({ event: 'fun-migrateLegacyAppTokens', key: 'tokenAppLegacyMigrateFailed', err: getDiagBriefErr(err, LOG_ERR_OPT) })
                 return Promise.reject('tokenAppLegacyMigrateFailed')
             })
 
@@ -3009,15 +3011,15 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
             return Promise.reject(rejectKey)
         }
         if (isErr) {
-            srLog.error({ event: 'fun-createAppToken', key: 'tokenAppCreateFailed', usage, err: getErrorMessage(errTemp) })
+            srLog.error({ event: 'fun-createAppToken', key: 'tokenAppCreateFailed', usage, err: getDiagBriefErr(errTemp, LOG_ERR_OPT) })
             return Promise.reject('tokenAppCreateFailed')
         }
 
         //清除權杖清單快取 (ADR-008)
         ocGetTokensList.clear('fun')
 
-        //info, 不記權杖字串
-        srLog.info({ event: 'fun-createAppToken', id: t.id, usage, operatorId })
+        //info, 不記權杖字串, 亦不記權杖列之主鍵(資料列主鍵除使用者主鍵外不入 log, D6; 原 id: t.id 已移除)
+        srLog.info({ event: 'fun-createAppToken', usage, operatorId })
 
         return { id: t.id, token: t.token, appUsage: usage, appName: name, userId: t.userId, perms: t.perms, timeCreate: t.timeCreate }
     }

@@ -147,9 +147,9 @@ describe('來源 IP 之格式驗證與計數鍵清理經真後端 (R-IP-01 / R-C
         //限流: 至多每 10 秒一筆, 上限依實際經過時間(含 log 落檔延遲前之請求期間)計
         let nMax = Math.floor((tEnd - tStart) / 10000) + 1
         assert.ok(nWarn >= 1 && nWarn <= nMax, `warn 應受限流(實得 ${nWarn} 筆, 經過 ${tEnd - tStart} ms, 上限 ${nMax})`)
-        //首筆(1000 字元)之 log: len 為原長、preview 恰 64 字元; 完整原值不入 log
+        //首筆(1000 字元)之 log: len 為原長、preview 為前 64 字元接 ...(maskDiagText 限長之截斷記號, 外審 sol#3); 完整原值不入 log
         assert.ok(text.includes('"len":1000'), 'warn 應記原長 1000')
-        assert.ok(text.includes(`"preview":"${'a'.repeat(64)}"`), 'warn 應含 64 字元預覽')
+        assert.ok(text.includes(`"preview":"${'a'.repeat(64)}..."`), 'warn 應含 64 字元預覽(接 ...)')
         assert.ok(!text.includes('a'.repeat(65)), 'log 不得含超過 64 字元之原值')
     })
 

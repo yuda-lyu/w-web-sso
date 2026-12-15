@@ -3,8 +3,10 @@ import getOptReader from 'wsemi/src/getOptReader.mjs'
 import isarr from 'wsemi/src/isarr.mjs'
 import iseint from 'wsemi/src/iseint.mjs'
 import getDiagShape from 'wsemi/src/getDiagShape.mjs'
+import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
+import maskDiagText from 'wsemi/src/maskDiagText.mjs'
+import maskDiagToken from 'wsemi/src/maskDiagToken.mjs'
 import WSyslog from 'w-syslog/src/WSyslog.mjs'
-import maskUrl from '../src/maskUrl.mjs'
 
 
 let init = (opt = {}) => {
@@ -34,35 +36,51 @@ let init = (opt = {}) => {
 }
 
 
-//safeText: 字串中之控制字元(< 32、127)換成 '?', 避免請求端以 CR/LF 等自填 log 行 (maskToken 與其他寫入使用端字串之 log 共用)
-export function safeText(s) {
-    return Array.from(s, (c) => {
-        let x = c.charCodeAt(0)
-        return (x < 32 || x === 127) ? '?' : c
-    }).join('')
+//本檔為 server 端 log 檔(srLog, w-syslog)寫入內容之單一處置點, 規格為主控 dspec〈診斷輸出與遮罩〉D6(2026-12-15; 規則見 sgud/rule/rulebook_security.md R-LOG-03, ADR 見 spec/設計要點與取捨.md ADR-111):
+//- 可原文: 操作者與目標帳號、來源 IP、使用者主鍵(userId、targetUserId)、事件名、結果 key(請求來源之字串仍須單行化並限長)
+//- 須遮罩: 以 email、name 查詢之值只給形狀; 其餘資料值(email、姓名、電話、欄位內容、重複列之值)不寫, 只寫欄位名、列號或 getDiagShape 形狀
+//- 後端或資料庫之錯誤原文不寫, 只寫 getDiagBriefErr 摘要; 不寫資料列主鍵(使用者主鍵除外); 密碼不寫, 權杖經 maskDiagToken
+//- 一律直接以 wsemi 之 maskDiagCtrl / maskDiagText / maskDiagToken / maskDiagHttpUrl / getDiagBriefErr / getDiagShape 處理, 本檔不轉出(不再匯出)這些函數, 只留本套件語意之組合(見下)
+
+
+//LOG_TEXT_OPT: 請求來源之字串(帳號、欄位名、lang、origin 等)寫入 log 前之 maskDiagText 設定: 單行化(控制字元、格式字元含雙向字元換成 ?)並限長 256(code point), 超過者截斷接 ...
+export const LOG_TEXT_OPT = Object.freeze({ oneline: true, maxLen: 256 })
+
+
+//LOG_ERR_OPT: 錯誤原文改寫摘要(getDiagBriefErr)之設定, 與 w-serv-orm 之診斷宣告同一組(本套件可搭配任一 w-orm-*, 故宣告 wsemi 之全部資料庫代碼集合; 巢狀錯誤鍵為 sequelize 之 original、parent), 輸出行內字串 '(errType errCode)'
+//  與 WWebSso.mjs 之 diag(console 用, getDiag)為不同設定, 互不影響
+export const LOG_ERR_OPT = Object.freeze({
+    format: 'text',
+    codes: Object.freeze(['sqlstate', 'sqlite', 'mysql', 'mssql', 'mongo', 'mongoServer', 'lmdb', 'level']),
+    nested: Object.freeze(['original', 'parent']),
+})
+
+
+//logText: 請求來源之值寫入 log 前之處置(取代原自寫之控制字元置換與限長函數): 字串經 maskDiagText(單行化、限長、順帶遮憑證樣式), 非字串(陣列、物件、數字、undefined 等)只給 getDiagShape 形狀, 不原樣回傳
+//  maskDiagText 對非字串原樣回傳(不處理), 故須先分型別, 這是本函數存在之唯一理由
+export function logText(v) {
+    return typeof v === 'string' ? maskDiagText(v, [], LOG_TEXT_OPT) : getDiagShape(v)
 }
 
 
-//maskToken: 權杖寫入 log 前之遮罩(M 契約, spec/設計要點與取捨.md ADR-068; perm / api / task 之 maskTok 以同一組測資守護)
-//- 陣列逐元素遮罩: Hapi 對重複之 query 參數(?token=a&token=b)給陣列, 原實作對非字串原樣回傳致權杖全文入 log
-//- 露出字數 k=min(4, floor(n/8)): 原固定前 4 後 4 對 ≤8 字元之權杖等於全文, 36 字元 session token 仍為前 4 後 4
-//- 露出字元之控制字元換成 '?', 避免請求端以 CR/LF 偽造 log 行; 其他型別只給型別, 絕不輸出原值
-export function maskToken(token) {
-    if (isarr(token)) {
-        return token.map(maskToken)
+//RE_RES_KEY: 結果 key 之形狀(語系 key 與本套件固定之英文詞彙: 英數字起頭, 其後為英數字、空白與 _ . : - [ ], 不以空白結尾, 至多 128 字元); 含引號、@、=、括號、逗號、斜線、非 ASCII 字元(信箱、姓名、欄位值、資料庫訊息常見者)之字串不是 key
+let RE_RES_KEY = /^[A-Za-z0-9](?:[A-Za-z0-9 _.:\-[\]]{0,126}[A-Za-z0-9_.:\-[\]])?$/
+
+
+//logResKey: 結果 key(api 或 kpfun 之失敗原因, 即回給前端之語系 key 或本套件之固定字面值)寫入 log 前之處置(D6: 結果鍵為固定字串, 可原文):
+//  字串且為 key 之形狀(RE_RES_KEY)者經 logText 單行化與限長後照記; 其餘之字串(長句、含引號、@、=、括號或非 ASCII 字元者, 如上游以字串 reject 夾帶之資料庫訊息或資料值)、Error 與其他非字串之值, 不寫原文, 只給 getDiagBriefErr 摘要
+//  形狀判定為縱深防禦之啟發式, 不保證「字串必為固定 key」: 以字串 reject 之上游元件若夾帶僅含英數字與空白之文字, 仍會照記(殘餘風險見 ADR-111)
+export function logResKey(msg) {
+    return (typeof msg === 'string' && RE_RES_KEY.test(msg)) ? logText(msg) : getDiagBriefErr(msg, LOG_ERR_OPT)
+}
+
+
+//logMsgKey: 登入失敗等「訊息」寫入 log 前之處置: 為本套件固定之語系 key(keys 為其 Set)才照記, 否則(後端或資料庫之錯誤、未預期之值)只給 getDiagBriefErr 摘要
+export function logMsgKey(msg, keys) {
+    if (isestr(msg) && keys instanceof Set && keys.has(msg)) {
+        return msg
     }
-    if (token === undefined || token === null || token === '') {
-        return ''
-    }
-    if (!isestr(token)) {
-        return `(${typeof token})`
-    }
-    let n = token.length
-    let k = Math.min(4, Math.floor(n / 8))
-    if (k === 0) {
-        return `(len=${n})`
-    }
-    return `${safeText(token.slice(0, k))}...${safeText(token.slice(-k))}(len=${n})`
+    return getDiagBriefErr(msg, LOG_ERR_OPT)
 }
 
 
@@ -70,27 +88,21 @@ export function maskToken(token) {
 export let keysUserQuery = ['id', 'account', 'email', 'name']
 
 
-//capText: 使用端可自填之字串(欄位名 key、識別欄之查詢值)寫入 log 前處理(R-QKEY-01 規則 6, 與 maskToken 同一紀律):
-//  控制字元(< 32、127)置換為 ?; 長度超過 LOG_TEXT_MAX 者截斷並附 ...(len=原長), 否則原樣; 非字串原樣回傳
-export let LOG_TEXT_MAX = 256
-export function capText(s) {
-    if (!isestr(s)) {
-        return s
-    }
-    let t = safeText(s)
-    if (t.length > LOG_TEXT_MAX) {
-        return `${t.slice(0, LOG_TEXT_MAX)}...(len=${t.length})`
-    }
-    return t
-}
+//RE_KEY_PII: 欄位名(不分大小寫)含此類字樣者, 其值屬個資或密碼(信箱、姓名、密碼、電話), 只給形狀, 不給 maskDiagToken 之頭尾字元與長度(D6: 其他資料值只寫欄名、列號或形狀, 密碼不寫)
+let RE_KEY_PII = /mail|name|pass|pwd|phone|tel|mobile/i
 
 
-//maskKv: 以指定欄位查使用者時之查詢值寫入 log 前處理; 識別欄照記供追查, 其餘欄位(token / tokenVerify 等)之值即憑證故遮罩
+//maskKv: 以指定欄位查使用者時之查詢值寫入 log 前處理(D6):
+//  id、account 為使用者主鍵與帳號, 可原文(經 logText 單行化與限長); email、name 屬個資, 只給形狀(getDiagShape); 白名單外之欄位名若近似個資或密碼(Name、EMAIL、password、phone 等, RE_KEY_PII)亦只給形狀;
+//  其餘欄位(token / tokenVerify 等)之值即憑證, 經 maskDiagToken
 export function maskKv(key, value) {
-    if (isestr(key) && keysUserQuery.includes(key)) {
-        return capText(value)
+    if (keysUserQuery.includes(key)) {
+        return (key === 'email' || key === 'name') ? getDiagShape(value) : logText(value)
     }
-    return maskToken(value)
+    if (isestr(key) && RE_KEY_PII.test(key)) {
+        return getDiagShape(value)
+    }
+    return maskDiagToken(value)
 }
 
 
@@ -106,10 +118,6 @@ export function logKey(key, allowed) {
     }
     return getDiagShape(key)
 }
-
-
-//maskUrl: 網址只留 origin + pathname(定義於 src/maskUrl.mjs, 與對外查詢 helper 共用)
-export { maskUrl }
 
 
 export default init

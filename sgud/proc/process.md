@@ -111,7 +111,7 @@
 
 - **關聯**:
   - `src/{getUserByToken,getUsersByToken,getUserByUserId}.mjs`(外部系統於伺服端直接 import);
-  - 共用核心 `src/fetchSsoMsg.mjs`、`src/httpGetJson.mjs`、`src/maskUrl.mjs`;
+  - 共用核心 `src/fetchSsoMsg.mjs`、`src/httpGetJson.mjs`(原共用之網址遮罩檔已於 2026-12-15 刪除, srLog 側改用 wsemi `maskDiagHttpUrl`, ADR-111);
   - 契約測試 `test/api-external-helpers.test.mjs`(真後端)、`test/unit-external-helpers.test.mjs`(不起後端, data: 網址);
   - `spec/流程_查詢使用者資訊.md`; ADR-056、ADR-068.
 - **判斷**: 屬對外契約, 不得順手改——參數順序、網址佔位符(`{sysToken}` / `{token}` / `{userId}`)、查詢鍵(`key=token` / `key=id`)、reject key(ADR-068 K 契約, 詞彙與 w-web-perm helper 一致).
@@ -128,6 +128,13 @@
     - README 對照表;
     - 消費端(w-web-perm / w-web-api / w-web-task)`server/wrapInjected.mjs` 之白名單.
   - console 政策刻意與 w-web-perm helper 不同: 本套件失敗印一行, perm 不印; 兩者皆不含權杖.
+
+## 新增或修改 srLog(server log 檔)寫入站點(主控 2026-12-15 sl207, 規格〈診斷輸出與遮罩〉D6)
+
+- **關聯**: R-LOG-03(`sgud/rule/rulebook_security.md`)、ADR-111、README〈Server log(srLog)〉、`server/srLog.mjs`(組合輔助之單一處置點)、`test/unit-srLogArgsGuard.test.mjs`、`test/tools/srLogArgsScan.mjs`.
+- **處理**: ①每個 `srLog.<level>(…)`／`logError(…)` 之每個鍵先歸類(可原文／只給形狀／錯誤摘要／不寫), 帳號與 `userId` 類經 `logText`, 錯誤經 `getDiagBriefErr(x, LOG_ERR_OPT)`, 權杖經 `maskDiagToken`, 失敗原因 key 經 `logResKey`／`logMsgKey`, `lang` 經 `logKey(lang, kpLangCodes)`, 欄位名與查詢值經 `logKey`／`maskKv`; 不寫 `.message`、`getErrorMessage()`、email、姓名、密碼、列主鍵(使用者主鍵除外). ②**不得為「繞過掃描」而先存入他名變數再放入引數**(掃描器之已知盲點, 屬規避, 不是解法). ③新增站點或新鍵後跑 `node node_modules/mocha/bin/mocha.js test/unit-srLogArgsGuard.test.mjs test/unit-maskLog.test.mjs --no-parallel`; `SG-002` 釘住之站點數與 `SG-005` 之詞彙表／敏感事件鍵集須同步更新(新鍵須歸入詞彙表, 不可為通過而放寬禁用鍵). ④會寫入 log 檔之新行為須有「真後端寫出之 log 檔逐筆斷言」之測試(`api-consoleNoLeak` LOG-D6 系列之作法: 取 `test/_tmp/<案名>/` 下之 log 檔, 以精確筆數與鍵集斷言, 不以 `includes` 概略比對), 並確認統計三函數不受影響(`getStaIp`、`getStaToken`、`getStaUserAccountLogin` 只讀 `event`、`time`、`userId`、`ip`).
+- **判斷**: 結果 key 之形狀閘(`RE_RES_KEY`)為縱深防禦, **不保證字串必為固定 key**; 要新增不符形狀之合法 key(含非 ASCII 字元或空白結尾)須先改該閘與 `MASK-003`, 不繞過. `app:<tokens.id>` 之處置待業主裁示(ADR-111〈需裁示〉), 在裁示前不改寫其 `userId`／`operatorId`(統計分組依此).
+- **log 內含帳號與 IP**: 任何文件、報告、issue 不貼 log 原文; 保存期限與清除屬部署方責任(README).
 
 ## 來源 IP 之取值與信任邊界(使用者 2026-10-20 裁示)
 

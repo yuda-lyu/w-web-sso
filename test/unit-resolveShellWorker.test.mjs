@@ -6,7 +6,7 @@
 //RSW-REAL-*：本 repo 之源碼與 dist 位置解析到本 repo 之 worker 檔；getShellWorkerPath 與之相同；runWorker 未給 fpWk 時以之跑真 worker。
 //SITE-X1-*：會被打包之範圍（server/ 全部＋入口 server/WWebSso.mjs 之相對 import 閉包內之 src/ 檔）可執行碼不於頂層宣告 __filename／__dirname、
 //           不用 import.meta.dirname／filename／resolve；callWorker 之 import.meta.url 只在函數內；runWorker 解析失敗時 reject 而不拋。
-//           本套件之打包範圍除 server/ 外另含 src/appPerms.mjs、src/maskUrl.mjs、src/plugins/mShare.mjs、src/schema/（由閉包求得，不寫死）。
+//           本套件之打包範圍除 server/ 外另含 src/appPerms.mjs、src/plugins/mShare.mjs、src/schema/（由閉包求得，不寫死）。
 //「由 src 建出 dist → 載入 → 實際觸發一次統計」之測試依賴 w-syslog 1.0.33，待主控續接時補（X1 指示 §3）。
 //跑法：npx mocha test/unit-resolveShellWorker.test.mjs --timeout 30000（不開埠）
 import fs from 'fs'

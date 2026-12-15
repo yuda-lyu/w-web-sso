@@ -60,7 +60,7 @@ const SITES = {
     'src/main.js': 2,
     'src/plugins/mUI.mjs': 3,
 }
-//允許於 console 引數內呼叫之摘要函數(只此二者, 皆為 wsemi 共用函數; 不沿用掃描器預設之 maskTok／maskUrl; 舊名 describeShape／describeErr 已非允許之呼叫)
+//允許於 console 引數內呼叫之摘要函數(只此二者, 皆為 wsemi 共用函數; 遮罩類之 maskDiagToken／maskDiagHttpUrl 亦非允許(前端 console 不輸出資料值, D2); 舊名 describeShape／describeErr 已非允許之呼叫)
 const ALLOW_CALLS = ['getDiagShape', 'getDiagBriefErr']
 
 //各檔 getDiagShape／getDiagBriefErr 之呼叫數(2026-11-23 第 603 項遷移後盤點: 前端 13 檔共 getDiagShape 12、getDiagBriefErr 37)
@@ -167,7 +167,7 @@ describe('unit-consoleNoValuesFront (前端 console 不印資料值, 排程第 2
                 '            console.log(\'user\', user)',
                 '            console.log(\'ok\', getDiagShape(user), getDiagBriefErr(err))',
                 '            console.log(\'old\', describeShape(user), describeErr(err))',
-                '            console.log(maskUrl(url))',
+                '            console.log(maskDiagHttpUrl(url))',
                 '        },',
                 '    },',
                 '}',
@@ -188,7 +188,7 @@ describe('unit-consoleNoValuesFront (前端 console 不印資料值, 排程第 2
             ]
             fs.writeFileSync(fpJs, linesJs.join('\n'), 'utf8')
             let v = scanConsoleValueArgs(fpVue, 'code', { allowCalls: ALLOW_CALLS })
-            A.deepEqual(v.map((x) => Number(/:(\d+)/.exec(x)[1])), [6, 8, 9], `.vue 之 <script> 內 console.log('user', user)、已廢之舊名(describeShape／describeErr)與非允許之函數(maskUrl)須被回報(第 6、8、9 行; 第 7 行之 wsemi 函數合格), 實得 ${v.join(' | ')}`)
+            A.deepEqual(v.map((x) => Number(/:(\d+)/.exec(x)[1])), [6, 8, 9], `.vue 之 <script> 內 console.log('user', user)、已廢之舊名(describeShape／describeErr)與非允許之函數(maskDiagHttpUrl)須被回報(第 6、8、9 行; 第 7 行之 wsemi 函數合格), 實得 ${v.join(' | ')}`)
             let o = findOddConsoleRefs(fpJs)
             A.deepEqual(o.map((x) => Number(/:(\d+):/.exec(x)[1])).sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7, 8], `非常規引用須回報第 1～8 行(第 9 行合格), 實得 ${o.join(' | ')}`)
         }

@@ -92,7 +92,47 @@ await getUserByToken(url, 'your-app-token', 'token-to-verify')
 - 失效之 token（未知字串、已逾期之登入 token）一律同於「無」（對外 `tokenExpired`）；**例外**：登出入口讓持有者清理自己已逾期之登入 token。
 - 本表以 `test/api-accessmatrix.test.mjs` 逐格驗證（token 入口 27 個 × 呼叫者 7 類，另失效 token 子類與公開入口），修改任何入口之授權時須同步更新該檔之 `entries`；系統函數三列由 `test/api-sysfuncs.test.mjs` 逐格驗證（修改 `sysFuncsPublic` 時須同步）。
 
+## Server log（srLog）：記錄什麼、不記錄什麼、保留多久
+
+本套件之 server log（`logFd` 資料夾，預設 `./logs`，依 `logInterval` 每小時或每日一檔，每行一筆 JSON，由 w-syslog 寫出）依跨套件規格〈診斷輸出與遮罩〉D6 處理（規則 R-LOG-03，`spec/設計要點與取捨.md` ADR-111）。**此 log 內含使用者帳號與來源 IP**（用於稽核與統計），請依貴單位之個資與資安政策管理該資料夾之存取權限與保存期限。
+
+| 類別 | 處置 | 例（欄位） |
+|---|---|---|
+| 帳號（操作者、目標帳號）、來源 IP、使用者主鍵（`userId`、`targetUserId`）、事件名、結果 key | **可原文**；請求端自填之字串先單行化（換行、定位字元與連續空白收斂為一個空白並去頭尾空白；其他控制字元、格式字元與雙向控制字元換成 `?`）並限 256 字元（超過接 `...`） | `account`、`ip`、`userId`、`event`、`key`、`lang`、`origin`、`referer` |
+| 權杖 | 只留前後各 k 字與長度（`a...h(len=N)`），不寫完整值；重複之參數逐元素處理 | `token` |
+| 以 email 或姓名查詢之值 | 只寫形狀 `(string)`，不寫值；以 `id`／`account` 查詢者照記 | `value`、`valueUser` |
+| 其他資料值（email、姓名、電話、欄位內容、重複列之值） | 只寫欄位名、列號或形狀，不寫值；欄位名含 `mail`、`name`、`pass`、`pwd`、`phone`、`tel`、`mobile` 者，其值一律只寫形狀 | — |
+| 後端與資料庫之錯誤（含統計讀取失敗之 `err`、計時器之 `err`） | 不寫錯誤原文（原文可含欄位值），只寫類別與白名單代碼摘要，如 `(Error)`、`(Error 23505)`、`(string)` | `err` |
+| 結果 key（api、kpfun 之失敗原因） | 為 key 之形狀（英數字起頭與結尾，其間為英數字、空白與 `_ . : - [ ]`，至多 128 字元）者照記；其餘字串（長句、含引號、`@`、`=`、括號、非 ASCII 字元者）與 `Error` 只寫摘要。**殘餘風險**：上游元件若以僅含英數字與空白之字串 reject 夾帶資料，仍會照記（形狀判定為縱深防禦，不保證字串必為固定 key） | `key`、`msg` |
+| `lang`、`X-Forwarded-For` 預覽 | `lang` 為本套件支援之語系碼才照記，否則只寫形狀；`X-Forwarded-For` 預覽經單行化、限長並遮憑證樣式 | `lang`、`preview` |
+| 列主鍵（使用者主鍵除外） | 不寫 | — |
+| 密碼 | 永不寫 | — |
+
+- **已知限制**：使用者若把密碼誤打進「帳號」欄再登入，該字串依上表單行化後原樣寫入 `account`（本套件無法判斷帳號欄之內容是否為密碼）；請把 log 資料夾視為含敏感資訊處理。
+- **保留**：由 `logInterval`（預設 `'hr'`，亦可 `'day'`）與 `logNumKeep` 決定。未給 `logNumKeep` 時採 w-syslog 預設：`hr` 保留 365×24 個檔（約一年）、`day` 保留 365 個檔，超出者自最舊刪除。本套件隨附之 `settings.json` 已明填 `logInterval: 'hr'`、`logNumKeep: 8760`（等同上述預設，約一年）；**改 `logInterval` 為 `'day'` 時須同步調整或移除 `logNumKeep`**（8760 於 `day` 模式為約 24 年）。要縮短保留期限，於 `settings.json` 或 `optExt` 設 `logNumKeep`（1～1000000000 之整數；如 `hr` 模式保留 30 天為 `720`，`day` 模式為 `30`）。**log 之保存期限與清除屬部署方（專案主責）之責任**，本套件只依上述設定自動刪除最舊之檔。
+- **範圍**：本節只規範伺服端自身之 log 檔；前端之錯誤訊息與瀏覽器／後端 console 之輸出另依 ADR-101、ADR-107，亦不輸出資料值。
+- **統計不受影響**：`getStaIp`、`getStaToken`、`getStaUserAccountLogin` 只讀 `event`、`time`、`userId`、`ip` 四欄；改版前後格式之 log 可混放於同一資料夾，統計結果正確（`test/api-consoleNoLeak.test.mjs` LOG-D6-07）。
+
 ## Upgrade Notes
+
+### Server log（srLog）寫入規則對齊診斷輸出規格 D6（行為變更，R-LOG-03、ADR-111）
+
+升級 `wsemi` 至 `^1.9.114`（共用函數 `maskDiagText`、`maskDiagToken`、`maskDiagHttpUrl`、`maskDiagCtrl`、`getDiagBriefErr`、`getDiagShape`）。srLog（server log 檔）之寫入處置收斂到 wsemi 共用函數，自寫之文字單行化與限長、權杖遮罩、網址遮罩三個函數（及 `src/` 下之網址遮罩檔）退場（`maskKv`、`logKey` 保留，規則更新；`srLog.mjs` 不再轉出 wsemi 函數，各站點直接引用）。**只改 log 檔之內容**：HTTP 與函數介面之回傳與 reject 值、語系 key、console 輸出、登入／封鎖／限流／權限之判定、統計數字、前端畫面與 `settings.json` 之鍵與預設皆不變。〈行為改變清單〉：
+
+- 字串內之空白與控制字元：原將 `< 32`、`127` 之字元（含換行、定位字元）逐字置換為 `?`；現換行、定位字元與連續空白收斂為一個空白並去頭尾空白，其他控制字元、格式字元（如零寬字元 U+200B）、雙向控制字元（如 U+202E）與 C1 控制字元（如 U+0085）置換為 `?`（防以換行或雙向字元偽造 log 紀錄）。
+- 超長字串：原截斷後接 `...(len=N)`，現限 256 字元（以碼點計）並接 `...`（不帶長度）。
+- 非字串值（`undefined`、數字、陣列、物件）：原原樣交給 log 序列化，現只寫形狀（如 `(undefined)`、`(number)`、`(array, length=2)`、`(keys: a, b)`）。
+- 以 `email`、`name` 查詢之值（`getUserInfor`、`/api/getSsoUserInfor` 及 `_getGenUserByKV` 之 debug 紀錄）：原寫原文，現只寫 `(string)`；以 `id`、`account` 查詢者照記（單行化、限長）。
+- 後端與資料庫之錯誤：原寫錯誤訊息原文（可含欄位值、主鍵、路徑），現只寫類別與白名單代碼摘要（`(Error)`、`(Error 23505)`，字串為 `(string)`）；影響欄位 `err`（含計時器 `timer-error`、封鎖 IP、統計 `getStaDataFailed`）、`errBlock`、`errRevoke`，以及 `api-error`、`kpfun-error` 之 `key`、登入事件之 `msg`（非本套件內建語系 key 者；部署方自訂之語系 key 不在內建清單，亦只寫摘要）。`api-error`、`kpfun-error` 之 `key` 若為字串，僅在其為 key 之形狀（見上表）時照記，長句、含引號、`@`、`=`、括號或非 ASCII 字元之字串只寫摘要；殘餘風險見上表。
+- `lang`：原原樣寫入（`kpfun-createUser`、`kpfun-resendVerifyEmail`、`kpfun-checkUserPassword`、`kpfun-changeUserPassword` 等於驗證前即記，可能夾帶任意值），現僅本套件支援之語系碼照記，其餘只寫形狀（如 `(string)`）。
+- `targetUserId`（管理者代為操作之目標使用者主鍵）：原原樣寫入，現經單行化與限長（值不變，使用者主鍵可原文）；非字串者只寫形狀。
+- 以指定欄位查使用者之 `maskKv` 紀錄：欄位名不屬查詢欄位（`id`、`account`、`email`、`name`）而含 `mail`、`name`、`pass`、`pwd`、`phone`、`tel`、`mobile` 者（如 `password`、`phone`、大小寫變體 `Name`、`EMAIL`），其值原依權杖樣式留前後字元與長度，現只寫形狀（個資與密碼不留任何片段）；其餘欄位（`token`、`tokenVerify` 等憑證）仍依權杖樣式遮罩。
+- `X-Forwarded-For` 之預覽（`preview`，前 64 字元）：原僅把控制字元換成 `?`，現單行化、遮憑證樣式（`maskDiagText`），截斷者接 `...`。
+- `verifyConn.origin`：原樣寫入請求標頭，現只留 origin（含主機名；控制字元不入 log）並單行化、限長 256；`referer` 仍留 origin 加 path（path 限長 256，超過接 `...`），http(s) 之一般輸出相同。
+- `createAppToken` 之 info 紀錄不再寫列主鍵 `id`；`fun-staLogs` 警告不再寫 `err`(單檔掃描之錯誤訊息可能含檔案內容片段或路徑；仍保留於統計結果之 `stat.errors`)。
+- 權杖遮罩之輸出形式不變（`a...h(len=N)`）。
+
+受影響者：以 log 欄位之文字解析（如依 `err` 內之錯誤訊息、以 `value` 比對 email）之維運腳本或告警規則（本套件內無此類消費者）。新舊格式之 log 可混放，統計正確。log 內容、保留與調整見上〈Server log（srLog）〉。測試：`test/unit-maskLog.test.mjs`（輸出與結果 key 之形狀判定）、`test/unit-srLogArgsGuard.test.mjs`（SG-001～005：`srLog.*` 引數之掃描守門，含逐站點之鍵清單，植入違規時轉紅）、`test/api-consoleNoLeak.test.mjs` 之 LOG-D6-01～07（真後端寫出之 log 檔逐筆斷言，含登入、登出之後端原文錯誤路徑與統計混合格式）、`test/api-srlog-noleak.test.mjs` 之 LOG-001、006、007、008（verifyConn 之 origin／referer、已知使用者之 userId、`lang` 欄）、`test/unit-ormWriteFail.test.mjs`、`test/unit-appUsage.test.mjs`、`test/unit-staLogs-golden.test.mjs`（各寫入與統計失敗站點之 `err` 摘要）。
 
 ### 輸入參數檢測收斂：註冊 email 改用 wsemi `isEmail`、`serverPort` 與數值鍵給了而無效即拋錯、`opt` 只讀自身屬性（修正，R-OPT-01）
 
@@ -211,7 +251,7 @@ await getUserByToken(url, 'your-app-token', 'token-to-verify')
 - **`srv.mjs` 範例之 `on('error')` 只印摘要**（`error { errType: 'object' }` 等）：框架 `error` 事件之內容（如 `{ msg: 'permission denied', func: '[sys:getTableTags]' }`，`func` 為使用端自填之函數名）不再於範例 console 出現，事件本身之內容與部署方自設之 `on('error')` 不受影響。
 - **對外查詢 helper（`getUserByToken`／`getUserByUserId`／`getUsersByToken`）之診斷行不再印網址範本**：原 `[w-web-sso] <helper> <key> { url: <origin + pathname>, errName, ... }` 之 `url` 欄位移除，其餘（錯誤類別名與代碼、HTTP 狀態、key 形狀之 SSO state／msg、本體型別）不變；部署方自知其設定之網址。
 - **離線種子腳本**（`g_initialData.mjs`、`g_initialTestData.mjs`）：`catch` 只印錯誤摘要，不再印例外物件。
-- **不變**：固定詞彙（如 `invalid token`、`duplicate tokens`、`failed to find user`）、標頭名稱（取不到來源 IP 時之 `headers(keys)`，值不印）、權杖之 `maskToken` 遮罩（srLog）、對外 reject 之固定 key（K 契約）、對外 reject／throw 之遮罩副本。
+- **不變**：固定詞彙（如 `invalid token`、`duplicate tokens`、`failed to find user`）、標頭名稱（取不到來源 IP 時之 `headers(keys)`，值不印）、權杖之 `maskDiagToken` 遮罩（srLog）、對外 reject 之固定 key（K 契約）、對外 reject／throw 之遮罩副本。
 - 受影響者：以 stdout 擷取錯誤原文、被封鎖 IP、查詢值之維運腳本或告警規則（本套件內無此類消費者）；請改讀 srLog。
 - 範圍：本輪只改伺服端 console；srLog 欄位（如 `err` 記 procOrm 之 reject 訊息）、reject／throw 訊息帶值之處不在此列（見 `spec/設計要點與取捨.md` ADR-101 範圍外觀察）；瀏覽器端 console 已於其後之版本處理（見上〈前端瀏覽器 console 不再輸出資料值〉，ADR-107）。
 - 測試：`test/unit-consoleNoLeak.test.mjs`（同一組識別值置於使用者物件、請求本體、建構參數與錯誤原文，觸發各站點並斷言 console 不含；站點全集守門 SITE-CNL）、`test/api-consoleNoLeak.test.mjs`（獨立後端真行程之 stdout／stderr）。

@@ -522,7 +522,7 @@ describe('輔助函數 logKey (server/srLog.mjs) 與形狀摘要之單一實作(
         assert.deepStrictEqual(bad, [])
     })
 
-    it('CNL-H03 伺服端形狀摘要之呼叫數依檔鎖定(procCore 10、WWebSso 2、srLog 1[logKey 之名單外]): 站點改回舊寫法或漏接線即失敗', function() {
+    it('CNL-H03 伺服端形狀摘要之呼叫數依檔鎖定(procCore 10、WWebSso 2、srLog 4[logText 之非字串、maskKv 之 email/name 查詢值、maskKv 之個資或密碼類欄位名、logKey 之名單外]): 站點改回舊寫法或漏接線即失敗', function() {
         let n = (f) => (stripComments(fs.readFileSync(f, 'utf8')).match(/\bgetDiagShape\(/g) || []).length
         assert.deepStrictEqual({
             'server/procCore.mjs': n('./server/procCore.mjs'),
@@ -531,7 +531,7 @@ describe('輔助函數 logKey (server/srLog.mjs) 與形狀摘要之單一實作(
         }, {
             'server/procCore.mjs': 10,
             'server/WWebSso.mjs': 2,
-            'server/srLog.mjs': 1,
+            'server/srLog.mjs': 4,
         })
     })
 
@@ -734,9 +734,9 @@ describe('SITE-CNL 站點全集(原始碼盤點; R-LOG-01)', function() {
             }
         }
         assert.deepStrictEqual(hits, [])
-        //procCore 與 procProtect 之 console 不使用 maskKv(原 ADR-068 M 契約之 console 規則已為 ADR-101 取代; srLog 記錄之 maskKv 不在此限)
+        //procCore 與 procProtect 之 console 不使用 maskKv 與 wsemi 之遮罩函數(原 ADR-068 M 契約之 console 規則已為 ADR-101 取代; srLog 記錄之 maskKv、maskDiagToken 不在此限)
         for (let f of ['./server/procCore.mjs', './server/procProtect.mjs', './server/WWebSso.mjs']) {
-            assert.ok(!consoleCalls(f).some((c) => /\bmask(Kv|Token|Url)\(/.test(c)), `${f}: console 不得再輸出經 maskKv / maskToken / maskUrl 之值(值本身不印)`)
+            assert.ok(!consoleCalls(f).some((c) => /\b(maskKv|maskDiagToken|maskDiagHttpUrl)\(/.test(c)), `${f}: console 不得再輸出經 maskKv / maskDiagToken / maskDiagHttpUrl 之值(值本身不印)`)
         }
     })
 
@@ -756,7 +756,7 @@ describe('SITE-CNL 站點全集(原始碼盤點; R-LOG-01)', function() {
         // eslint-disable-next-line no-template-curly-in-string
         assert.deepStrictEqual(consoleCalls('./src/fetchSsoMsg.mjs'), ['console.log(`[w-web-sso] ${name} ${key} ${JSON.stringify(detail)}`)'])
         let c = stripComments(fs.readFileSync('./src/fetchSsoMsg.mjs', 'utf8'))
-        assert.ok(!/\burl\s*:\s*urlLog\b/.test(c) && !/\bmaskUrl\b/.test(c), 'fetchSsoMsg 之診斷明細不含網址')
+        assert.ok(!/\burl\s*:\s*urlLog\b/.test(c) && !/\bmaskDiagHttpUrl\b/.test(c), 'fetchSsoMsg 之診斷明細不含網址')
         let calls = [...c.matchAll(/logFail\(name, (\w+), \{([^}]*)\}\)/g)].map((m) => ({ key: m[1], keys: [...m[2].matchAll(/(\w+):/g)].map((x) => x[1]) }))
         assert.deepStrictEqual(calls, [
             { key: 'keyRequest', keys: ['errName', 'errCode', 'status'] },

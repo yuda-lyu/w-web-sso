@@ -22,6 +22,8 @@ import staUserAccountLoginWk from '../server/staLogs/staUserAccountLogin.callWor
 import { staLogs, scanFiles, scanFile, genPlan, clearCache, getCacheSize } from '../server/staLogs/staLogsCore.mjs'
 import { runWorker, staLogs as staLogsWk } from '../server/staLogs/staLogsCore.callWorker.mjs'
 import srLogInit from '../server/srLog.mjs'
+import procStaInfor from '../server/procStaInfor.mjs'
+import { mkEnvSso } from './tools/unitEnv.mjs'
 
 
 let __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -288,12 +290,32 @@ describe('unit-staLogs-golden', function() {
         let r = await staLogs(7, 'hr', { fdLog: fdCopy, timeNow: FIXED, scanFiles: scanFilesBad, srLog })
         assert.strict.equal(r.stat.errors.length, 1)
         assert.strict.equal(r.stat.errors[0].name, badName)
+        //stat.errors 仍保留原訊息(回傳值不變: 呼叫端與測試可據以診斷; 只有 srLog 之 warn 不寫錯誤原文, D6)
+        assert.ok(typeof r.stat.errors[0].err === 'string' && r.stat.errors[0].err.length > 0, 'stat.errors[0].err 保留原訊息')
         assert.strict.equal(warns.length, 1)
-        assert.strict.equal(warns[0].key, 'staLogsFileSkipped')
+        //srLog 之 warn: 恰為 { event, key, name }(檔名為 log 檔案名稱, 可原文), 不含 err 與其他任何鍵, 原訊息之文字亦不入
+        assert.deepStrictEqual(warns[0], { event: 'fun-staLogs', key: 'staLogsFileSkipped', name: badName })
+        assert.ok(!JSON.stringify(warns[0]).includes(r.stat.errors[0].err), 'warn 不含 stat.errors 之原訊息')
         assert.strict.equal(r.token.length, 169, '其他檔照常, 桶數不變')
         assert.strict.equal(getCacheSize(fdCopy, 'hr'), 170, '失敗檔不入快取 (171-1)')
         //scanFile 對不存在路徑應 reject 而非懸置
         await assert.rejects(scanFile(path.join(fdCopy, 'not-exist.log'), T_START, 'YYYY-MM-DDTHH'))
+    })
+
+
+    //GOLD-022 (D6 第 17 行、外審 sl207): 統計整體失敗(以檔案充作 logFd, 使掃描拋錯)時, 三個統計函數之失敗紀錄 err 只留錯誤類別摘要,
+    //  不寫錯誤原文(含路徑); 對外 reject 值(getStaDataFailed)不變
+    it('GOLD-022-sta-failed-log-brief-only', async function() {
+        let fpFile = fileURLToPath(import.meta.url) //一般檔案: readdir 失敗, 原文含此路徑
+        let env = mkEnvSso()
+        let pf = procStaInfor(env.woItems, env.p, { srLog: env.srLog, logFd: fpFile })
+        let cases = [['getStaIp', 'fun-getStaIp'], ['getStaToken', 'fun-getStaToken'], ['getStaUserAccountLogin', 'fun-getStaUserAccountLogin']]
+        for (let [fn, ev] of cases) {
+            await assert.rejects(pf[fn](), (e) => e === 'getStaDataFailed', fn)
+            let es = env.srLog.logs.error.filter((o) => o.event === ev)
+            assert.deepStrictEqual(es, [{ event: ev, key: 'getStaDataFailed', err: '(Error)' }], fn)
+        }
+        assert.ok(!JSON.stringify(env.srLog.logs).includes('unit-staLogs-golden'), '錯誤原文(含路徑)不得出現在任何 srLog 呼叫')
     })
 
 

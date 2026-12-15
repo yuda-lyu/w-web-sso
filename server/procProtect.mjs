@@ -27,11 +27,12 @@ import haskey from 'wsemi/src/haskey.mjs'
 import arrHas from 'wsemi/src/arrHas.mjs'
 import pm2resolve from 'wsemi/src/pm2resolve.mjs'
 import pmSeries from 'wsemi/src/pmSeries.mjs'
-import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
+import maskDiagToken from 'wsemi/src/maskDiagToken.mjs'
+import maskDiagText from 'wsemi/src/maskDiagText.mjs'
 import ds from '../src/schema/index.mjs'
 import wrapTimer from './wrapTimer.mjs'
-import { maskToken, safeText } from './srLog.mjs'
+import { LOG_ERR_OPT } from './srLog.mjs'
 
 
 //來源 IP 取自 X-Forwarded-For 之值: 合法 IP 之長度上限(IPv6 文字最長 45 字元, 外加 zone 識別碼; net.isIP 對 zone 識別碼長度無上限,
@@ -85,7 +86,7 @@ function proc(woItems, p, opt = {}) {
 
     //timerError: 計時器回呼之未預期錯誤(R-ERR-01, ADR-085); 記錄後由 wrapTimer 釋放, 下一輪照常執行
     let timerError = ({ timer, err }) => {
-        logError({ event: 'timer-error', timer, err: getErrorMessage(err) })
+        logError({ event: 'timer-error', timer, err: getDiagBriefErr(err, LOG_ERR_OPT) }) //錯誤原文(可能含資料值)不入 log, 只寫類別與白名單代碼摘要(D6)
     }
 
 
@@ -248,8 +249,8 @@ function proc(woItems, p, opt = {}) {
                 logError({
                     event: 'fun-blockAccount',
                     userId: u.id,
-                    errBlock: errBlock !== null ? getErrorMessage(errBlock) : '',
-                    errRevoke: errRevoke !== null ? getErrorMessage(errRevoke) : '',
+                    errBlock: errBlock !== null ? getDiagBriefErr(errBlock, LOG_ERR_OPT) : '',
+                    errRevoke: errRevoke !== null ? getDiagBriefErr(errRevoke, LOG_ERR_OPT) : '',
                 })
                 return Promise.reject(`failed to block account`)
             }
@@ -387,7 +388,7 @@ function proc(woItems, p, opt = {}) {
         //原先靠 getGenUserByUserId 查無使用者而 reject 達成隱性豁免 (每 2 秒 console 洗版 3 行), 此處改為明確跳過並記 debug
         if (get(t, 'isApp', '') === 'y') {
             if (srLog && isfun(srLog.debug)) {
-                srLog.debug({ event: 'fun-blockAccountByToken', key: 'appTokenSkipRateLimit', token: maskToken(token) })
+                srLog.debug({ event: 'fun-blockAccountByToken', key: 'appTokenSkipRateLimit', token: maskDiagToken(token) })
             }
             return
         }
@@ -466,9 +467,9 @@ function proc(woItems, p, opt = {}) {
                 logError({
                     event: 'fun-blockAccountByToken',
                     userId: u.id,
-                    token: maskToken(token),
-                    errBlock: errBlock !== null ? getErrorMessage(errBlock) : '',
-                    errRevoke: errRevoke !== null ? getErrorMessage(errRevoke) : '',
+                    token: maskDiagToken(token),
+                    errBlock: errBlock !== null ? getDiagBriefErr(errBlock, LOG_ERR_OPT) : '',
+                    errRevoke: errRevoke !== null ? getDiagBriefErr(errRevoke, LOG_ERR_OPT) : '',
                 })
                 return Promise.reject(`failed to block account by token`)
             }
@@ -593,7 +594,7 @@ function proc(woItems, p, opt = {}) {
                 event: 'fun-getIpByHeaders',
                 key: 'invalidForwardedFor',
                 len: raw.length,
-                preview: safeText(raw.slice(0, FORWARDED_PREVIEW_LEN)),
+                preview: maskDiagText(raw, [], { oneline: true, maxLen: FORWARDED_PREVIEW_LEN }), //請求標頭之原值(使用端可植入): 單行化(控制字元與格式字元含雙向字元換成 ?)、限長、並遮憑證樣式(D6)
                 ip: ipUsed,
                 suppressed,
             })
@@ -853,7 +854,7 @@ function proc(woItems, p, opt = {}) {
 
             //check, 封鎖寫入失敗記錄後 reject (ADR-080)
             if (errTemp !== null) {
-                logError({ event: 'fun-blockIpByIp', ip, err: getErrorMessage(errTemp) })
+                logError({ event: 'fun-blockIpByIp', ip, err: getDiagBriefErr(errTemp, LOG_ERR_OPT) })
                 return Promise.reject(errTemp)
             }
 
@@ -884,7 +885,7 @@ function proc(woItems, p, opt = {}) {
 
         //check, 封鎖寫入失敗記錄後 reject; 計時器下一輪仍超限時會再嘗試封鎖
         if (errSave !== null) {
-            logError({ event: 'fun-blockIpByIp', ip, err: getErrorMessage(errSave) })
+            logError({ event: 'fun-blockIpByIp', ip, err: getDiagBriefErr(errSave, LOG_ERR_OPT) })
             return Promise.reject(errSave)
         }
 

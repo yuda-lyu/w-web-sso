@@ -11,7 +11,6 @@ import isearr from 'wsemi/src/isearr.mjs'
 import isarr from 'wsemi/src/isarr.mjs'
 import isbol from 'wsemi/src/isbol.mjs'
 import isErr from 'wsemi/src/isErr.mjs'
-import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
 import cint from 'wsemi/src/cint.mjs'
 import strleft from 'wsemi/src/strleft.mjs'
@@ -28,9 +27,11 @@ import getDiag from 'wsemi/src/getDiag.mjs'
 import getDiagSecrets from 'wsemi/src/getDiagSecrets.mjs'
 import getDiagShape from 'wsemi/src/getDiagShape.mjs'
 import genDiagFunLog from 'wsemi/src/genDiagFunLog.mjs'
+import maskDiagToken from 'wsemi/src/maskDiagToken.mjs'
+import maskDiagHttpUrl from 'wsemi/src/maskDiagHttpUrl.mjs'
 import ds from '../src/schema/index.mjs'
 import * as s from '../src/plugins/mShare.mjs'
-import srLogInit, { maskToken, maskUrl, maskKv, capText } from './srLog.mjs'
+import srLogInit, { logText, logKey, logResKey, logMsgKey, maskKv } from './srLog.mjs'
 import srEmailInit from './srEmail.mjs'
 import guardOrm from './guardOrm.mjs'
 import procCore, { timingSafePasswordEqual } from './procCore.mjs'
@@ -424,6 +425,18 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
     //kpLang, 語系字典: 內建(procLang) → settings 信件文字鍵(逐語系覆寫) → kpLangExt(整鍵覆寫, 最終層)
     let kpLang = procLang({ kpLangExtEmail, kpLangExt, webName, webDescription })
 
+    //kpLangKeys, 本套件內建之語系 key 全集(log 寫入登入失敗訊息時, 只有屬於此集合者才照記, 其餘只寫錯誤摘要, D6; 取自未套用 settings 信件文字鍵與 kpLangExt 之內建字典,
+    //  登入失敗之結果 key 皆為內建者, 部署方自訂之新增鍵不入名單, 名單不隨部署內容擴大; 覆寫內建同名鍵之文字不影響鍵名)
+    let kpLangKeys = new Set()
+    Object.values(procLang()).forEach((dict) => {
+        Object.keys(dict).forEach((k) => {
+            kpLangKeys.add(k)
+        })
+    })
+
+    //kpLangCodes, 本套件支援之語系代碼(log 寫入 lang 時, 只有屬於此陣列者才照記, 其餘(公開 RPC 於驗證前即記, 可能夾帶資料值)只給形狀, D6)
+    let kpLangCodes = Object.keys(kpLang)
+
     //kpLangWeb, 傳送前端之語系字典: 剔除僅後端使用之文字鍵(信件文字與 server-rendered 結果頁訊息; 前端零使用, 避免外洩後端內部文字與增肥前端酬載)
     let kpLangWeb = {}
     Object.keys(kpLang).forEach((lang) => {
@@ -667,11 +680,12 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
 
                 //pm2resolve core
                 let r = await pm2resolve(core)()
+                let keyLog = r.state === 'error' ? logResKey(r.msg) : '' //log 之 key 取自 reject 原值(轉為 .message 之前): 字串須為結果 key 之形狀才照記, 其餘字串、Error 與非字串只寫摘要不寫原文(D6)
                 if (isErr(r.msg)) {
                     r.msg = r.msg.message
                 }
                 if (r.state === 'error') {
-                    srLog.error({ event: 'api-error', key: r.msg }) //原則3: 後端錯誤 log error key
+                    srLog.error({ event: 'api-error', key: keyLog }) //原則3: 後端錯誤 log error key
                 }
                 // console.log('cleanKpIpCallApi', r)
 
@@ -727,11 +741,12 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
 
                 //pm2resolve core
                 let r = await pm2resolve(core)()
+                let keyLog = r.state === 'error' ? logResKey(r.msg) : '' //log 之 key 取自 reject 原值(轉為 .message 之前): 字串須為結果 key 之形狀才照記, 其餘字串、Error 與非字串只寫摘要不寫原文(D6)
                 if (isErr(r.msg)) {
                     r.msg = r.msg.message
                 }
                 if (r.state === 'error') {
-                    srLog.error({ event: 'api-error', key: r.msg }) //原則3: 後端錯誤 log error key
+                    srLog.error({ event: 'api-error', key: keyLog }) //原則3: 後端錯誤 log error key
                 }
                 // console.log('cleanKpAccountLoginFailed', r)
 
@@ -752,7 +767,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
                     // console.log('token', token)
 
                     //info
-                    srLog.info({ event: 'api/logoutSsoUser', token: maskToken(token) })
+                    srLog.info({ event: 'api/logoutSsoUser', token: maskDiagToken(token) })
 
                     //logoutByToken
                     let b = await p.logoutByToken(token)
@@ -763,11 +778,12 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
 
                 //pm2resolve core
                 let r = await pm2resolve(core)()
+                let keyLog = r.state === 'error' ? logResKey(r.msg) : '' //log 之 key 取自 reject 原值(轉為 .message 之前): 字串須為結果 key 之形狀才照記, 其餘字串、Error 與非字串只寫摘要不寫原文(D6)
                 if (isErr(r.msg)) {
                     r.msg = r.msg.message
                 }
                 if (r.state === 'error') {
-                    srLog.error({ event: 'api-error', key: r.msg }) //原則3: 後端錯誤 log error key
+                    srLog.error({ event: 'api-error', key: keyLog }) //原則3: 後端錯誤 log error key
                 }
                 // console.log('logoutSsoUser', r)
 
@@ -788,7 +804,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
                     // console.log('token', token)
 
                     //info
-                    srLog.info({ event: 'api/checkToken', token: maskToken(token) })
+                    srLog.info({ event: 'api/checkToken', token: maskDiagToken(token) })
 
                     //callApiByToken
                     pp.callApiByToken(token)
@@ -802,11 +818,12 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
 
                 //pm2resolve core
                 let r = await pm2resolve(core)()
+                let keyLog = r.state === 'error' ? logResKey(r.msg) : '' //log 之 key 取自 reject 原值(轉為 .message 之前): 字串須為結果 key 之形狀才照記, 其餘字串、Error 與非字串只寫摘要不寫原文(D6)
                 if (isErr(r.msg)) {
                     r.msg = r.msg.message
                 }
                 if (r.state === 'error') {
-                    srLog.error({ event: 'api-error', key: r.msg }) //原則3: 後端錯誤 log error key
+                    srLog.error({ event: 'api-error', key: keyLog }) //原則3: 後端錯誤 log error key
                 }
                 // console.log('checkToken', r)
 
@@ -827,7 +844,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
                     // console.log('token', token)
 
                     //info
-                    srLog.info({ event: 'api/refreshToken', token: maskToken(token) })
+                    srLog.info({ event: 'api/refreshToken', token: maskDiagToken(token) })
 
                     //callApiByToken
                     pp.callApiByToken(token)
@@ -841,11 +858,12 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
 
                 //pm2resolve core
                 let r = await pm2resolve(core)()
+                let keyLog = r.state === 'error' ? logResKey(r.msg) : '' //log 之 key 取自 reject 原值(轉為 .message 之前): 字串須為結果 key 之形狀才照記, 其餘字串、Error 與非字串只寫摘要不寫原文(D6)
                 if (isErr(r.msg)) {
                     r.msg = r.msg.message
                 }
                 if (r.state === 'error') {
-                    srLog.error({ event: 'api-error', key: r.msg }) //原則3: 後端錯誤 log error key
+                    srLog.error({ event: 'api-error', key: keyLog }) //原則3: 後端錯誤 log error key
                 }
                 // console.log('refreshToken', r)
 
@@ -866,7 +884,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
                     // console.log('token', token)
 
                     //info
-                    srLog.info({ event: 'api/logoutByToken', token: maskToken(token) })
+                    srLog.info({ event: 'api/logoutByToken', token: maskDiagToken(token) })
 
                     //callApiByToken
                     pp.callApiByToken(token)
@@ -880,11 +898,12 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
 
                 //pm2resolve core
                 let r = await pm2resolve(core)()
+                let keyLog = r.state === 'error' ? logResKey(r.msg) : '' //log 之 key 取自 reject 原值(轉為 .message 之前): 字串須為結果 key 之形狀才照記, 其餘字串、Error 與非字串只寫摘要不寫原文(D6)
                 if (isErr(r.msg)) {
                     r.msg = r.msg.message
                 }
                 if (r.state === 'error') {
-                    srLog.error({ event: 'api-error', key: r.msg }) //原則3: 後端錯誤 log error key
+                    srLog.error({ event: 'api-error', key: keyLog }) //原則3: 後端錯誤 log error key
                 }
                 // console.log('logoutByToken', r)
 
@@ -905,7 +924,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
                     // console.log('token', token)
 
                     //info
-                    srLog.info({ event: 'api/getSsoUsersList', token: maskToken(token) })
+                    srLog.info({ event: 'api/getSsoUsersList', token: maskDiagToken(token) })
 
                     //callApiByToken
                     pp.callApiByToken(token)
@@ -924,11 +943,12 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
 
                 //pm2resolve core
                 let r = await pm2resolve(core)()
+                let keyLog = r.state === 'error' ? logResKey(r.msg) : '' //log 之 key 取自 reject 原值(轉為 .message 之前): 字串須為結果 key 之形狀才照記, 其餘字串、Error 與非字串只寫摘要不寫原文(D6)
                 if (isErr(r.msg)) {
                     r.msg = r.msg.message
                 }
                 if (r.state === 'error') {
-                    srLog.error({ event: 'api-error', key: r.msg }) //原則3: 後端錯誤 log error key
+                    srLog.error({ event: 'api-error', key: keyLog }) //原則3: 後端錯誤 log error key
                 }
                 // console.log('getSsoUsersList', r)
 
@@ -959,11 +979,11 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
                     //check(入口一致性, 對齊 kpfun getUserInfor 之 guard)
                     if (!_strictStr(token, key, value)) return Promise.reject('tokenExpired')
 
-                    //valueLog: key 非識別欄(id / account / email / name)時 value 可能即憑證(token / tokenVerify 等), 記 log 前需遮罩 (ADR-068)
+                    //valueLog: id / account 為主鍵與帳號可原文(單行化、限長), email / name 為個資只記形狀, 其餘 key 之 value 可能即憑證(token / tokenVerify 等)經 maskDiagToken (D6, ADR-068 之 M 契約修正)
                     let valueLog = maskKv(key, value)
 
                     //info, 先於欄位名白名單 (R-QKEY-01: 白名單於 p.checkTokenAndGetUserInfor 內、checkToken 之後, 被拒之查詢仍留稽核紀錄且 value 已遮罩)
-                    srLog.info({ event: 'api/getSsoUserInfor', token: maskToken(token), key: capText(key), value: valueLog })
+                    srLog.info({ event: 'api/getSsoUserInfor', token: maskDiagToken(token), key: logText(key), value: valueLog })
 
                     //callApiByToken
                     pp.callApiByToken(token)
@@ -992,11 +1012,12 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
 
                 //pm2resolve core
                 let r = await pm2resolve(core)()
+                let keyLog = r.state === 'error' ? logResKey(r.msg) : '' //log 之 key 取自 reject 原值(轉為 .message 之前): 字串須為結果 key 之形狀才照記, 其餘字串、Error 與非字串只寫摘要不寫原文(D6)
                 if (isErr(r.msg)) {
                     r.msg = r.msg.message
                 }
                 if (r.state === 'error') {
-                    srLog.error({ event: 'api-error', key: r.msg }) //原則3: 後端錯誤 log error key
+                    srLog.error({ event: 'api-error', key: keyLog }) //原則3: 後端錯誤 log error key
                 }
                 // console.log('getSsoUserInfor', r)
 
@@ -1015,7 +1036,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
                     let token = get(req, 'query.token', '')
 
                     //info
-                    srLog.info({ event: 'api/verifyEmail', token: maskToken(token) })
+                    srLog.info({ event: 'api/verifyEmail', token: maskDiagToken(token) })
 
                     //verifyEmail
                     let r = await p.verifyEmail(token)
@@ -1025,11 +1046,12 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
 
                 //pm2resolve core
                 let r = await pm2resolve(core)()
+                let keyLog = r.state === 'error' ? logResKey(r.msg) : '' //log 之 key 取自 reject 原值(轉為 .message 之前): 字串須為結果 key 之形狀才照記, 其餘字串、Error 與非字串只寫摘要不寫原文(D6)
                 if (isErr(r.msg)) {
                     r.msg = r.msg.message
                 }
                 if (r.state === 'error') {
-                    srLog.error({ event: 'api-error', key: r.msg }) //原則3: 後端錯誤 log error key
+                    srLog.error({ event: 'api-error', key: keyLog }) //原則3: 後端錯誤 log error key
                 }
 
                 //lang from query (依語系直接渲染結果頁，避免轉址回 SPA 後 lang 重置)
@@ -1075,11 +1097,11 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
             let ip = pp.getIpByHeaders(req)
             // console.log('ip', ip)
 
-            //origin
-            let origin = get(headers, 'origin', '')
+            //origin, 請求標頭之值由請求端自填: 經 maskDiagHttpUrl(只留 origin)再經 logText(單行化、限長 256; 解析後之 origin 含主機名, 無長度上限)
+            let origin = logText(maskDiagHttpUrl(get(headers, 'origin', '')))
 
             //referer, 只記 origin + pathname: 前端以 ?token= 開站, 同源請求依瀏覽器預設政策帶完整網址, 原樣記錄即每個請求都把權杖寫進 log (ADR-068)
-            let referer = maskUrl(get(headers, 'referer', ''))
+            let referer = logText(maskDiagHttpUrl(get(headers, 'referer', ''), { keepPath: true })) //pathname 無長度上限, 故再經 logText 單行化與限長 256(D6)
 
             //info
             srLog.info({ event: 'verifyConn', ip, origin, referer })
@@ -1147,14 +1169,14 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
 
             checkToken: async (_t, token) => { //sso前端通過$fapi.checkToken調用
                 if (!_strictStr(token)) return Promise.reject('tokenExpired')
-                srLog.info({ event: 'kpfun-checkToken', token: maskToken(token) })
+                srLog.info({ event: 'kpfun-checkToken', token: maskDiagToken(token) })
                 let r = await p.checkToken(token)
                 return r
             },
 
             refreshToken: async (_t, token) => { //sso前端通過$fapi.refreshToken調用
                 if (!_strictStr(token)) return Promise.reject('tokenExpired')
-                srLog.info({ event: 'kpfun-refreshToken', token: maskToken(token) })
+                srLog.info({ event: 'kpfun-refreshToken', token: maskDiagToken(token) })
                 let r = await p.refreshToken(token)
                 return r
             },
@@ -1162,8 +1184,11 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
             loginByAccountAndPassword: async (_t, lang, account, password) => {
                 if (!_strictStr(account, password)) return Promise.reject('failedLoginForCatch')
 
+                //accountLog, 帳號可原文入 log(D6), 為請求來源之字串故單行化並限長
+                let accountLog = logText(account)
+
                 //info, 使用者登入前
-                srLog.info({ event: 'kpfun-loginByAccountAndPassword-before', account })
+                srLog.info({ event: 'kpfun-loginByAccountAndPassword-before', account: accountLog })
 
                 let u = null
                 let msg = ''
@@ -1177,10 +1202,11 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
 
                 //info, 使用者登入成功或失敗
                 if (iseobj(u)) {
-                    srLog.info({ event: 'kpfun-loginByAccountAndPassword-success', account })
+                    srLog.info({ event: 'kpfun-loginByAccountAndPassword-success', account: accountLog })
                 }
                 else {
-                    srLog.info({ event: 'kpfun-loginByAccountAndPassword-error', account, msg })
+                    //msg 為本套件固定之語系 key 才照記, 後端或資料庫之錯誤(Error、字串)只寫摘要, 不寫原文(D6)
+                    srLog.info({ event: 'kpfun-loginByAccountAndPassword-error', account: accountLog, msg: logMsgKey(msg, kpLangKeys) })
                 }
 
                 if (iseobj(u)) {
@@ -1193,33 +1219,33 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
 
             logoutByToken: async (_t, token) => {
                 if (!_strictStr(token)) return Promise.reject('tokenExpired')
-                srLog.info({ event: 'kpfun-logoutByToken', token: maskToken(token) })
+                srLog.info({ event: 'kpfun-logoutByToken', token: maskDiagToken(token) })
                 let r = await p.logoutByToken(token)
                 return r
             },
 
             createUser: async (_t, lang, account, password, confirmPassword, name, email) => {
-                srLog.info({ event: 'kpfun-createUser', lang, account })
+                srLog.info({ event: 'kpfun-createUser', lang: logKey(lang, kpLangCodes), account: logText(account) }) //lang、account 皆為請求來源之值(可能非字串), 經 logText 單行化、限長; 非字串只給形狀
                 let data = { lang, account, password, confirmPassword, name, email }
                 let r = await p.createUser(lang, data)
                 return r
             },
 
             verifyEmail: async (_t, token) => {
-                srLog.info({ event: 'kpfun-verifyEmail', token: maskToken(token) })
+                srLog.info({ event: 'kpfun-verifyEmail', token: maskDiagToken(token) })
                 let r = await p.verifyEmail(token)
                 return r
             },
 
             resendVerifyEmail: async (_t, lang, account, email) => {
-                srLog.info({ event: 'kpfun-resendVerifyEmail', lang, account })
+                srLog.info({ event: 'kpfun-resendVerifyEmail', lang: logKey(lang, kpLangCodes), account: logText(account) }) //同 createUser
                 let r = await p.resendVerifyEmail(lang, account, email)
                 return r
             },
 
             getUserByToken: async (_t, token) => {
                 if (!_strictStr(token)) return Promise.reject('tokenExpired')
-                srLog.info({ event: 'kpfun-getUserByToken', token: maskToken(token) })
+                srLog.info({ event: 'kpfun-getUserByToken', token: maskDiagToken(token) })
                 //console.log('call getUserByToken...')
                 let r = await p.checkTokenAndGetUserByToken(token, token)
                 //console.log('call getUserByToken end')
@@ -1228,10 +1254,10 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
 
             getUserInfor: async (_t, token, key, value) => {
                 if (!_strictStr(token, key, value)) return Promise.reject('tokenExpired')
-                //valueLog: 與 HTTP getSsoUserInfor 同規則, key 非識別欄時 value 可能即憑證, 記 log 前需遮罩 (ADR-068)
+                //valueLog: 與 HTTP getSsoUserInfor 同規則(id / account 可原文, email / name 只記形狀, 其餘 key 之 value 可能即憑證經 maskDiagToken; D6)
                 let valueLog = maskKv(key, value)
                 //(欄位名白名單於 p.checkTokenAndGetUserInfor 內、checkToken 之後, 見 R-QKEY-01; 此記錄先於白名單)
-                srLog.info({ event: 'kpfun-getUserInfor', token: maskToken(token), key: capText(key), value: valueLog })
+                srLog.info({ event: 'kpfun-getUserInfor', token: maskDiagToken(token), key: logText(key), value: valueLog })
                 //console.log('call getUserInfor...')
                 let r = await p.checkTokenAndGetUserInfor(token, key, value, { fun: funCheckAdmin, perm: 'readUsers' })
                 //console.log('call getUserInfor end')
@@ -1240,7 +1266,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
 
             checkUserPassword: async (_t, lang, pw) => {
                 //僅記 event / lang, 不記任何密碼明文 (對齊 ADR-014 + adminResetUserPassword 之記法).
-                srLog.info({ event: 'kpfun-checkUserPassword', lang })
+                srLog.info({ event: 'kpfun-checkUserPassword', lang: logKey(lang, kpLangCodes) })
                 //console.log('call checkUserPassword...')
                 let r = await p.checkUserPassword(lang, pw)
                 //console.log('call checkUserPassword end')
@@ -1250,7 +1276,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
             changeUserPassword: async (_t, token, lang, pwOld, pwNew) => {
                 if (!_strictStr(token)) return Promise.reject('tokenExpired')
                 //僅記 event / token / lang, 不記任何密碼明文 (對齊 ADR-014 + adminResetUserPassword 之記法).
-                srLog.info({ event: 'kpfun-changeUserPassword', token: maskToken(token), lang })
+                srLog.info({ event: 'kpfun-changeUserPassword', token: maskDiagToken(token), lang: logKey(lang, kpLangCodes) })
                 //console.log('call checkTokenAndChangePassword...')
                 let r = await p.checkTokenAndChangePassword(token, lang, pwOld, pwNew)
                 //console.log('call checkTokenAndChangePassword end')
@@ -1260,14 +1286,14 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
             adminResetUserPassword: async (_t, token, lang, targetUserId) => {
                 if (!_strictStr(token, targetUserId)) return Promise.reject('tokenExpired')
                 //僅記 event / token / targetUserId, 不記任何密碼明文
-                srLog.info({ event: 'kpfun-adminResetUserPassword', token: maskToken(token), lang, targetUserId })
+                srLog.info({ event: 'kpfun-adminResetUserPassword', token: maskDiagToken(token), lang: logKey(lang, kpLangCodes), targetUserId: logText(targetUserId) }) //targetUserId 為使用者主鍵可原文, 來自請求故單行化、限長
                 let r = await p.adminResetUserPassword(token, lang, targetUserId)
                 return r
             },
 
             getUsersList: async (_t, token) => {
                 if (!_strictStr(token)) return Promise.reject('tokenExpired')
-                srLog.info({ event: 'kpfun-getUsersList', token: maskToken(token) })
+                srLog.info({ event: 'kpfun-getUsersList', token: maskDiagToken(token) })
                 //console.log('call getUsersList...')
                 let rs = await p.checkTokenAndGetUsersList(token, { fun: funCheckAdmin, perm: 'readUsers' })
                 //console.log('call getUsersList end')
@@ -1279,7 +1305,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
             updateUsersList: async (_t, token, lang, rows, optSave) => {
                 if (!_strictStr(token)) return Promise.reject('tokenExpired')
                 if (!isearr(rows) || !rows.every((r) => isestr(get(r, 'id', '')))) return Promise.reject('invalidRows')
-                srLog.info({ event: 'kpfun-updateUsersList', token: maskToken(token), lang })
+                srLog.info({ event: 'kpfun-updateUsersList', token: maskDiagToken(token), lang: logKey(lang, kpLangCodes) })
                 //console.log('call updateUsersList...')
                 //內層 reject key 字串 (含 checkToken 之 tokenExpired) 直接透出回前端 (前端 $t 顯示)
                 let rs = await p.checkTokenAndUpdateUsersList(token, lang, rows, { fun: funCheckAdmin, perm: 'writeUsers' }, optSave)
@@ -1289,7 +1315,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
 
             getTokensList: async (_t, token) => {
                 if (!_strictStr(token)) return Promise.reject('tokenExpired')
-                srLog.info({ event: 'kpfun-getTokensList', token: maskToken(token) })
+                srLog.info({ event: 'kpfun-getTokensList', token: maskDiagToken(token) })
                 //console.log('call getTokensList...')
                 let rs = await p.checkTokenAndGetTokensList(token, { fun: funCheckAdmin, perm: 'readTokens' })
                 //console.log('call getTokensList end')
@@ -1300,7 +1326,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
             updateTokensList: async (_t, token, lang, rows, optSave) => {
                 if (!_strictStr(token)) return Promise.reject('tokenExpired')
                 if (!isearr(rows) || !rows.every((r) => isestr(get(r, 'id', '')))) return Promise.reject('invalidRows')
-                srLog.info({ event: 'kpfun-updateTokensList', token: maskToken(token), lang })
+                srLog.info({ event: 'kpfun-updateTokensList', token: maskDiagToken(token), lang: logKey(lang, kpLangCodes) })
                 //console.log('call updateTokensList...')
                 let rs = await p.checkTokenAndUpdateTokensList(token, rows, { fun: funCheckAdmin, perm: 'writeTokens' }, optSave)
                 //console.log('call updateTokensList end')
@@ -1311,14 +1337,14 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
             //權限閘同 updateTokensList(系統管理者或具 writeTokens 之系統服務用途金鑰); 後台清單存檔不再新增列
             createAppToken: async (_t, token, lang, data) => {
                 if (!_strictStr(token)) return Promise.reject('tokenExpired')
-                srLog.info({ event: 'kpfun-createAppToken', token: maskToken(token), lang })
+                srLog.info({ event: 'kpfun-createAppToken', token: maskDiagToken(token), lang: logKey(lang, kpLangCodes) })
                 let r = await p.checkTokenAndCreateAppToken(token, data, { fun: funCheckAdmin, perm: 'writeTokens' })
                 return r
             },
 
             getIpsList: async (_t, token) => {
                 if (!_strictStr(token)) return Promise.reject('tokenExpired')
-                srLog.info({ event: 'kpfun-getIpsList', token: maskToken(token) })
+                srLog.info({ event: 'kpfun-getIpsList', token: maskDiagToken(token) })
                 //console.log('call getIpsList...')
                 let rs = await p.checkTokenAndGetIpsList(token, { fun: funCheckAdmin, perm: 'readIps' })
                 //console.log('call getIpsList end')
@@ -1329,7 +1355,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
             updateIpsList: async (_t, token, lang, rows, optSave) => {
                 if (!_strictStr(token)) return Promise.reject('tokenExpired')
                 if (!isearr(rows) || !rows.every((r) => isestr(get(r, 'id', '')))) return Promise.reject('invalidRows')
-                srLog.info({ event: 'kpfun-updateIpsList', token: maskToken(token), lang })
+                srLog.info({ event: 'kpfun-updateIpsList', token: maskDiagToken(token), lang: logKey(lang, kpLangCodes) })
                 //console.log('call updateIpsList...')
                 let rs = await p.checkTokenAndUpdateIpsList(token, rows, { fun: funCheckAdmin, perm: 'writeIps' }, optSave)
                 //console.log('call updateIpsList end')
@@ -1338,7 +1364,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
 
             getStaUserSummary: async (_t, token) => {
                 if (!_strictStr(token)) return Promise.reject('tokenExpired')
-                srLog.info({ event: 'kpfun-getStaUserSummary', token: maskToken(token) })
+                srLog.info({ event: 'kpfun-getStaUserSummary', token: maskDiagToken(token) })
                 //console.log('call getStaUserSummary...')
                 let r = await pf.checkTokenAndGetStaUserSummary(token, { fun: funCheckAdmin, perm: 'readStats' })
                 //console.log('call getStaUserSummary end')
@@ -1347,7 +1373,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
 
             getStaTokenSummary: async (_t, token) => {
                 if (!_strictStr(token)) return Promise.reject('tokenExpired')
-                srLog.info({ event: 'kpfun-getStaTokenSummary', token: maskToken(token) })
+                srLog.info({ event: 'kpfun-getStaTokenSummary', token: maskDiagToken(token) })
                 //console.log('call getStaTokenSummary...')
                 let r = await pf.checkTokenAndGetStaTokenSummary(token, { fun: funCheckAdmin, perm: 'readStats' })
                 //console.log('call getStaTokenSummary end')
@@ -1356,7 +1382,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
 
             getStaIpSummary: async (_t, token) => {
                 if (!_strictStr(token)) return Promise.reject('tokenExpired')
-                srLog.info({ event: 'kpfun-getStaIpSummary', token: maskToken(token) })
+                srLog.info({ event: 'kpfun-getStaIpSummary', token: maskDiagToken(token) })
                 //console.log('call getStaIpSummary...')
                 let r = await pf.checkTokenAndGetStaIpSummary(token, { fun: funCheckAdmin, perm: 'readStats' })
                 //console.log('call getStaIpSummary end')
@@ -1365,7 +1391,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
 
             getStaUserAccountLogin: async (_t, token) => {
                 if (!_strictStr(token)) return Promise.reject('tokenExpired')
-                srLog.info({ event: 'kpfun-getStaUserAccountLogin', token: maskToken(token) })
+                srLog.info({ event: 'kpfun-getStaUserAccountLogin', token: maskDiagToken(token) })
                 //console.log('call getStaUserAccountLogin...')
                 let r = await pf.checkTokenAndGetStaUserAccountLogin(token, { fun: funCheckAdmin, perm: 'readStats' })
                 //console.log('call getStaUserAccountLogin end')
@@ -1374,7 +1400,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
 
             getStaToken: async (_t, token) => {
                 if (!_strictStr(token)) return Promise.reject('tokenExpired')
-                srLog.info({ event: 'kpfun-getStaToken', token: maskToken(token) })
+                srLog.info({ event: 'kpfun-getStaToken', token: maskDiagToken(token) })
                 //console.log('call getStaToken...')
                 let r = await pf.checkTokenAndGetStaToken(token, { fun: funCheckAdmin, perm: 'readStats' })
                 //console.log('call getStaToken end')
@@ -1383,7 +1409,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
 
             getStaIp: async (_t, token) => {
                 if (!_strictStr(token)) return Promise.reject('tokenExpired')
-                srLog.info({ event: 'kpfun-getStaIp', token: maskToken(token) })
+                srLog.info({ event: 'kpfun-getStaIp', token: maskDiagToken(token) })
                 //console.log('call getStaIp...')
                 let r = await pf.checkTokenAndGetStaIp(token, { fun: funCheckAdmin, perm: 'readStats' })
                 //console.log('call getStaIp end')
@@ -1395,7 +1421,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
     }
 
     //原則3: 後端錯誤統一 log error key. 集中包一層 kpFunExt — 任一 kpfun reject 時記 { fun, key } 再原樣
-    //re-throw (不改既有行為/回傳契約). key 為字串時直接記; 非字串 (Error/物件, 內部 invariant) 取 message.
+    //re-throw (不改既有行為/回傳契約). key 為字串時直接記(單行化、限長); 非字串 (Error/物件, 內部 invariant) 只記 getDiagBriefErr 摘要, 不記錯誤原文 (D6).
     optHapi.kpFunExt = Object.fromEntries(Object.entries(optHapi.kpFunExt).map(([fnName, fn]) => [
         fnName,
         async (...args) => {
@@ -1403,7 +1429,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
                 return await fn(...args)
             }
             catch (err) {
-                srLog.error({ event: 'kpfun-error', fun: fnName, key: isestr(err) ? err : (getErrorMessage(err) || 'unknown error') }) //非字串之錯誤取訊息: getErrorMessage 永不拋錯(原 String(err) 對無原型物件等會拋 TypeError), 無資訊時用固定字串
+                srLog.error({ event: 'kpfun-error', fun: fnName, key: logResKey(err) }) //logResKey 永不拋錯(字串經 maskDiagText, 其餘經 getDiagBriefErr 取類別與白名單代碼, 不含訊息原文)
                 throw err
             }
         },

@@ -8,6 +8,8 @@ import sumBy from 'lodash-es/sumBy.js'
 import mapKeys from 'lodash-es/mapKeys.js'
 import cache from 'wsemi/src/cache.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
+import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
+import { LOG_ERR_OPT } from './srLog.mjs'
 import * as s from '../src/plugins/mShare.mjs'
 import { getAppUsage, getAppId, keyAppUsageRetired } from '../src/appUsage.mjs'
 import staUserAccountLogin from './staLogs/staUserAccountLogin.callWorker.mjs'
@@ -239,7 +241,7 @@ function proc(woItems, p, opt = {}) {
         let r = await ocGetStaUserAccountLogin.getProxy('fun', { fun: _getStaUserAccountLogin, inputs: null, timeExpired: 30 * 1000, timeFrom: 'end', useCacheWhenError: false }) //快取30秒
             .catch((err) => {
                 if (srLog) {
-                    srLog.error({ event: 'fun-getStaUserAccountLogin', key: 'getStaDataFailed', err: String(get(err, 'message', err)) })
+                    srLog.error({ event: 'fun-getStaUserAccountLogin', key: 'getStaDataFailed', err: getDiagBriefErr(err, LOG_ERR_OPT) })
                 }
                 return Promise.reject('getStaDataFailed')
             })
@@ -340,7 +342,7 @@ function proc(woItems, p, opt = {}) {
         let r = await ocGetStaToken.getProxy('fun', { fun: _getStaToken, inputs: null, timeExpired: 30 * 1000, timeFrom: 'end', useCacheWhenError: false }) //快取30秒
             .catch((err) => {
                 if (srLog) {
-                    srLog.error({ event: 'fun-getStaToken', key: 'getStaDataFailed', err: String(get(err, 'message', err)) })
+                    srLog.error({ event: 'fun-getStaToken', key: 'getStaDataFailed', err: getDiagBriefErr(err, LOG_ERR_OPT) })
                 }
                 return Promise.reject('getStaDataFailed')
             })
@@ -413,7 +415,7 @@ function proc(woItems, p, opt = {}) {
         let r = await ocGetStaIp.getProxy('fun', { fun: _getStaIp, inputs: null, timeExpired: 30 * 1000, timeFrom: 'end', useCacheWhenError: false }) //快取30秒
             .catch((err) => {
                 if (srLog) {
-                    srLog.error({ event: 'fun-getStaIp', key: 'getStaDataFailed', err: String(get(err, 'message', err)) })
+                    srLog.error({ event: 'fun-getStaIp', key: 'getStaDataFailed', err: getDiagBriefErr(err, LOG_ERR_OPT) })
                 }
                 return Promise.reject('getStaDataFailed')
             })

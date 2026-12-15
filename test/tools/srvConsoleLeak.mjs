@@ -2,7 +2,7 @@
 // srvConsoleLeak.mjs — api-consoleNoLeak.test.mjs 用之獨立後端(私有埠 / 私有資料庫 / 私有 log 資料夾, 不碰 11007 與 ./db)
 //
 // 與 srv.mjs 的差別:
-//   - WOrm 以 WOrmFail 包裝 w-orm-lmdb: 開關檔 CNL_REJECT_FILE 存在時令 users、tokens 表之 select 以 Error reject, 訊息含 CNL_ERRTXT(模擬資料庫驅動之錯誤原文)與 CNL_SECRET;
+//   - WOrm 以 WOrmFail 包裝 w-orm-lmdb: 開關檔 CNL_REJECT_FILE 存在時依其內容(模式, 見 failure 之說明)令 users、tokens 表之 select 以 Error 或字串 reject, 訊息含 CNL_ERRTXT(模擬資料庫驅動之錯誤原文)與 CNL_SECRET;
 //     ips 表之 select 遇 CNL_BLOCK_IP 時回一筆封鎖中之虛擬列(不寫庫), 供 verifyConn 之封鎖分支;
 //   - 選項 optExt 給含 CNL_SECRET 之設定值(路徑類)、寄信主機(令 SMTP 連線失敗之錯誤原文含 CNL_SECRET)與一個已被忽略之設定鍵, 供啟動期 console 站點;
 //   - 框架 error 事件之處理同 srv.mjs(只印錯誤摘要)。
@@ -26,13 +26,48 @@ let errTxt = process.env.CNL_ERRTXT
 let blockIp = process.env.CNL_BLOCK_IP
 
 
+//readMode: 開關檔之內容(模式); 檔不存在回 ''
+function readMode() {
+    try {
+        return fs.readFileSync(rejectFile, 'utf8').trim()
+    }
+    catch (err) {
+        return ''
+    }
+}
+
+
+//模式(開關檔內容, 令指定出口之後端以指定型別 reject, 其前之檢查照常通過; 型別 Error 或字串, 字串型含空白、括號與 CNL_ERRTXT / CNL_SECRET):
+//  on / on-string  users、tokens 之 select 一律以 Error / 字串 reject(令第一道檢查即失敗)
+//  login-error / login-string   users.select 之查詢條件恰為 { account } 時 reject(procCore.loginByAccountAndPassword 之查使用者, 其前之封鎖檢查查詢條件另含 isActive, 照常通過)
+//  tokens-error / tokens-string tokens 之 select 一律 reject(HTTP 登出之第一道資料庫存取)
+function failure(mode, cl) {
+    let txt = `driver failed ${errTxt} at ${secret} (${cl})`
+    return /-string$/.test(mode) ? txt : new Error(txt)
+}
+
+
 function WOrmFail(opt) {
     let wo = new WOrmLmdb(opt)
     let select = wo.select
-    if (opt.cl === 'users' || opt.cl === 'tokens') {
+    if (opt.cl === 'users') {
         wo.select = async (...args) => {
-            if (fs.existsSync(rejectFile)) {
-                return Promise.reject(new Error(`driver failed ${errTxt} at ${secret} (${opt.cl})`))
+            let mode = readMode()
+            let find = args[0]
+            if (/^on(-string)?$/.test(mode)) {
+                return Promise.reject(failure(mode, opt.cl))
+            }
+            if (/^login-/.test(mode) && find && Object.keys(find).join() === 'account') {
+                return Promise.reject(failure(mode, opt.cl))
+            }
+            return select.apply(wo, args)
+        }
+    }
+    if (opt.cl === 'tokens') {
+        wo.select = async (...args) => {
+            let mode = readMode()
+            if (/^on(-string)?$/.test(mode) || /^tokens-/.test(mode)) {
+                return Promise.reject(failure(mode, opt.cl))
             }
             return select.apply(wo, args)
         }

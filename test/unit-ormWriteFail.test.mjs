@@ -132,6 +132,21 @@ let errLogs = (srLog, event) => {
 }
 
 
+//assertOneErr: 某 event 恰一筆 srLog.error, 且欄位逐項等於 want(鍵集合恰同; err 為 getDiagBriefErr 之類別摘要, 非後端錯誤原文; 外審 sol#11)
+let assertOneErr = (srLog, event, want) => {
+    let es = errLogs(srLog, event)
+    assert.strictEqual(es.length, 1, `${event} 筆數`)
+    assert.deepStrictEqual(es[0], { event, ...want }, JSON.stringify(es[0]))
+}
+
+
+//maskTk: 權杖之遮罩形式(M 契約, 同 wsemi maskDiagToken 之規格; 自寫以獨立驗證輸出): k=min(4, floor(n/8)), k=0 只給長度, 否則前 k 後 k 加長度
+let maskTk = (s) => {
+    let k = Math.min(4, Math.floor(s.length / 8))
+    return k === 0 ? `(len=${s.length})` : `${s.slice(0, k)}...${s.slice(-k)}(len=${s.length})`
+}
+
+
 //snapTables: 三表全部列之快照(依主鍵排序), 供斷言「資料庫無任何變更」
 let snapTables = (env) => {
     let snap = (t) => [...t.kp.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([, r]) => cloneDeep(r))
@@ -221,12 +236,13 @@ describe('updateTabItems - 清單儲存之寫入失敗 (ADR-080)', function() {
         //ADR-080 決策 3(b): 寫入階段一經進入即清快取 → 快取反映資料庫(x 已不在)
         let us = await env.p.getUsersListCache()
         assert.ok(!us.some((u) => u.id === 'u-x'))
-        //ADR-080 決策 2: 原文(含失敗筆主鍵)與 key 寫入 srLog.error
+        //ADR-080 決策 2 + ADR-111(D6): key 寫入 srLog.error; 後端(ORM)錯誤原文(含失敗筆主鍵)不寫, 只寫 getDiagBriefErr 之類別摘要
         let es = errLogs(env.srLog, 'fun-updateTabItems-write')
         assert.strictEqual(es.length, 1)
         assert.strictEqual(es[0].key, 'saveWriteFail')
         assert.strictEqual(es[0].woName, 'users')
-        assert.ok(es[0].err.includes('id[u-y]'), es[0].err)
+        assert.strictEqual(es[0].err, '(string)', JSON.stringify(es[0]))
+        assert.ok(!JSON.stringify(es[0]).includes('u-y'), `失敗筆主鍵不得入 log: ${JSON.stringify(es[0])}`)
     })
 
     it('A2 停用使用者其中一筆寫入失敗: 回 saveWriteFail, 本批停用者之 token 皆撤銷', async function() {
@@ -362,8 +378,9 @@ describe('updateTabItems - 清單儲存之寫入失敗 (ADR-080)', function() {
         //ADR-037: 撤銷失敗只記 srLog.error 不阻斷主流程
         let es = errLogs(env.srLog, 'fun-updateTabItems-revokeTokenOnDelete')
         assert.strictEqual(es.length, 1)
-        assert.strictEqual(es[0].userId, 'u-x')
-        assert.ok(es[0].err.includes('id[t-x2]'), es[0].err)
+        assert.strictEqual(es[0].userId, 'u-x') //D6: 使用者 id 可原文
+        assert.strictEqual(es[0].err, '(string)', JSON.stringify(es[0])) //D6: 後端錯誤原文不寫, 只寫類別摘要
+        assert.ok(!JSON.stringify(es[0]).includes('t-x2'), `失敗筆(token)主鍵不得入 log: ${JSON.stringify(es[0])}`)
     })
 
     it('A9 新增步驟整批性 reject(刪除已完成): 回 saveWriteFail, 刪除不回滾, 被刪者之 token 照撤, 快取已清', async function() {
@@ -756,7 +773,7 @@ describe('單筆寫入點之逐筆檢查 (ADR-080 決策 5)', function() {
         let err = await errOf(env.p.verifyEmail('tv-1'))
         assert.strictEqual(err, 'verifyEmailFailed')
         assert.strictEqual(env.users.get('u-v').timeVerified, '')
-        assert.strictEqual(errLogs(env.srLog, 'fun-verifyEmail-save').length, 1)
+        assertOneErr(env.srLog, 'fun-verifyEmail-save', { key: 'verifyEmailFailed', userId: 'u-v', err: '(string)' })
         //ADR-032 lazy clear: tokenVerify 未清, 同一連結可重試
         env.users.fail.save.delete('u-v')
         let r = await env.p.verifyEmail('tv-1')
@@ -771,7 +788,7 @@ describe('單筆寫入點之逐筆檢查 (ADR-080 決策 5)', function() {
         assert.strictEqual(err, 'userRegistrationResendFailed')
         assert.strictEqual(env.mails.length, 0)
         assert.strictEqual(env.users.get('u-v').tokenVerify, 'tv-1')
-        assert.strictEqual(errLogs(env.srLog, 'fun-resendVerifyEmail-save').length, 1)
+        assertOneErr(env.srLog, 'fun-resendVerifyEmail-save', { key: 'userRegistrationResendFailed', userId: 'u-v', err: '(string)' })
         //節流只在寫入成功後記: 立即重送不回 userRegistrationResendThrottled
         env.users.fail.save.delete('u-v')
         let r = await env.p.resendVerifyEmail('eng', 'vuser', 'vuser@example.com')
@@ -790,7 +807,7 @@ describe('單筆寫入點之逐筆檢查 (ADR-080 決策 5)', function() {
         assert.strictEqual(err, 'userChangePasswordFail')
         assert.strictEqual(env.mails.length, 0)
         assert.ok(verifyPassword(PW_INIT, env.users.get('u-z').password, SALT))
-        assert.strictEqual(errLogs(env.srLog, 'fun-changePassword-save').length, 1)
+        assertOneErr(env.srLog, 'fun-changePassword-save', { key: 'userChangePasswordFail', userId: 'u-z', err: '(string)' })
     })
 
     it('B4 adminResetUserPassword 寫入失敗: 回 adminResetPasswordFailed, 不寄信、不記節流; 恢復後立即重設可登入信中密碼', async function() {
@@ -800,7 +817,7 @@ describe('單筆寫入點之逐筆檢查 (ADR-080 決策 5)', function() {
         assert.strictEqual(err, 'adminResetPasswordFailed')
         assert.strictEqual(env.mails.length, 0)
         assert.ok(verifyPassword(PW_INIT, env.users.get('u-z').password, SALT))
-        assert.strictEqual(errLogs(env.srLog, 'fun-adminResetUserPassword-save').length, 1)
+        assertOneErr(env.srLog, 'fun-adminResetUserPassword-save', { key: 'adminResetPasswordFailed', token: maskTk('tk-admin'), targetUserId: 'u-z', err: '(string)' })
         //節流只在寫入成功後記: 立即重設不回 adminResetPasswordAlreadyTriggered
         env.users.fail.save.delete('u-z')
         let r = await env.p.adminResetUserPassword('tk-admin', 'eng', 'u-z')
@@ -810,6 +827,19 @@ describe('單筆寫入點之逐筆檢查 (ADR-080 決策 5)', function() {
         assert.ok(verifyPassword(htmlUnescape(env.mails[0].content), env.users.get('u-z').password, SALT), env.mails[0].content)
     })
 
+    it('B4b adminResetUserPassword 寫入失敗之紀錄: targetUserId 為含換行之超長值時經 logText 單行化並限長 256(D6; 外審 sl207, 變異 M46)', async function() {
+        let env = await mkEnv()
+        let weirdId = 'u-w\nLINE2 ' + 'x'.repeat(300) //僅供測試夾具(系統產生之主鍵不會如此), 用以量出「站點確實經 logText」
+        env.users.kp.set(weirdId, { ...env.users.get('u-z'), id: weirdId, account: 'weirdacct' })
+        env.users.fail.save.add(weirdId)
+        let err = await errOf(env.p.adminResetUserPassword('tk-admin', 'eng', weirdId))
+        assert.strictEqual(err, 'adminResetPasswordFailed')
+        let es = errLogs(env.srLog, 'fun-adminResetUserPassword-save')
+        assert.strictEqual(es.length, 1)
+        assert.strictEqual(es[0].targetUserId, 'u-w LINE2 ' + 'x'.repeat(246) + '...', JSON.stringify(es[0]))
+        assert.ok(!JSON.stringify(env.srLog.logs).includes('\\n'), '紀錄內不得含換行跳脫')
+    })
+
     it('B5 refreshToken 寫入失敗: reject, 到期時間未變(不回報假的新到期時間)', async function() {
         let env = await mkEnv()
         let timeEnd = env.tokens.get('t-z1').timeEnd
@@ -817,7 +847,7 @@ describe('單筆寫入點之逐筆檢查 (ADR-080 決策 5)', function() {
         let err = await errOf(env.p.refreshToken('tk-z1'))
         assert.strictEqual(err, 'can not update timeEnd for token')
         assert.strictEqual(env.tokens.get('t-z1').timeEnd, timeEnd)
-        assert.strictEqual(errLogs(env.srLog, 'fun-refreshToken-save').length, 1)
+        assertOneErr(env.srLog, 'fun-refreshToken-save', { token: maskTk('tk-z1'), err: '(string)' })
     })
 
     it('B7 單筆寫入點遇整批性 reject: 同回各自語系鍵(不回 ORM 原文), 不寄信', async function() {
@@ -851,7 +881,7 @@ describe('單筆寫入點之逐筆檢查 (ADR-080 決策 5)', function() {
         //ADR-080 決策 7 / ADR-034: 回語系鍵
         assert.strictEqual(err, 'userRegistrationFailed')
         assert.strictEqual(env.mails.length, 0)
-        assert.strictEqual(errLogs(env.srLog, 'fun-createUser-insert').length, 1)
+        assertOneErr(env.srLog, 'fun-createUser-insert', { key: 'userRegistrationFailed', account: 'newbie', err: '(string)' })
     })
 
     it('B8 createUser 之帳號 / 姓名 / email 含 HTML 標記(會被 clearXSS 改寫): 回 htmlMarkupNotAllowed, 未新增、不寄驗證信', async function() {
@@ -918,13 +948,10 @@ describe('procProtect 封鎖寫入失敗 (ADR-080 決策 6)', function() {
             let es = errLogs(env.srLog, 'fun-blockAccount')
             assert.strictEqual(es.length, 1, mode)
             assert.strictEqual(es[0].userId, 'u-z', mode)
-            if (mode === 'row') {
-                assert.ok(es[0].errBlock.includes('id[u-z]'), es[0].errBlock)
-            }
-            else {
-                //封鎖寫入改經 procOrm (R-CONC-01, 系統直寫統一經核心且 mustExist): 核心將 ORM 之整批性例外轉為固定字串 'failed to save data'(原文僅進 console), 不再回原例外訊息
-                assert.ok(es[0].errBlock.includes('failed to save data'), es[0].errBlock)
-            }
+            //D6(ADR-111): 後端(ORM)錯誤原文不寫入 log, 只寫類別摘要; 逐筆之原文含失敗筆主鍵(id[u-z]), 整批之核心固定字串('failed to save data')亦為字串類別
+            //(封鎖寫入改經 procOrm (R-CONC-01, 系統直寫統一經核心且 mustExist): 核心將 ORM 之整批性例外轉為固定字串, 原文僅進 console)
+            assert.strictEqual(es[0].errBlock, '(string)', `${mode}: ${JSON.stringify(es[0])}`)
+            assert.ok(!JSON.stringify(es[0]).includes('id[u-z]') && !JSON.stringify(es[0]).includes('failed to save data'), `${mode}: 錯誤原文不得入 log: ${JSON.stringify(es[0])}`)
         }
     })
 
@@ -985,8 +1012,9 @@ describe('procProtect 封鎖寫入失敗 (ADR-080 決策 6)', function() {
         assert.strictEqual(env.ips.get('ip-1').timeBlocked, '')
         let es = errLogs(env.srLog, 'fun-blockIpByIp')
         assert.strictEqual(es.length, 1)
-        assert.strictEqual(es[0].ip, '10.0.0.1')
-        assert.ok(es[0].err.includes('id[ip-1]'), es[0].err)
+        assert.strictEqual(es[0].ip, '10.0.0.1') //D6: 來源 IP 可原文
+        assert.strictEqual(es[0].err, '(string)', JSON.stringify(es[0])) //D6: 後端錯誤原文(含 id[ip-1])不寫, 只寫類別摘要
+        assert.ok(!JSON.stringify(es[0]).includes('ip-1'), `失敗筆主鍵不得入 log: ${JSON.stringify(es[0])}`)
     })
 
     it('C3b 未登記之 IP 呼叫次數超限、新增封鎖列失敗: 記錄失敗', async function() {
@@ -1001,6 +1029,8 @@ describe('procProtect 封鎖寫入失敗 (ADR-080 決策 6)', function() {
         let es = errLogs(env.srLog, 'fun-blockIpByIp')
         assert.strictEqual(es.length, 1)
         assert.strictEqual(es[0].ip, '10.0.0.9')
+        assert.strictEqual(es[0].err, '(string)', JSON.stringify(es[0])) //D6: 新增列分支亦只寫類別摘要, 不寫後端錯誤原文(外審 sl207, 變異 M27)
+        assert.deepStrictEqual(Object.keys(es[0]).sort(), ['err', 'event', 'ip'], JSON.stringify(es[0]))
     })
 
 })
