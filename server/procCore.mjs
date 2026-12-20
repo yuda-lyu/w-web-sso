@@ -49,6 +49,7 @@ import * as s from '../src/plugins/mShare.mjs'
 import hashPassword, { verifyPassword } from './hashPassword.mjs'
 import genRandomPassword from './genRandomPassword.mjs'
 import createLockSave from './lockSave.mjs'
+import createTokenLookup from './tokenLookup.mjs'
 import ormWrite from './ormWrite.mjs'
 import { LOG_ERR_OPT, logText, maskKv, keysUserQuery, logKey } from './srLog.mjs'
 import { hasAppPerm, isAppPermsValue, normAppPerms } from '../src/appPerms.mjs'
@@ -199,6 +200,10 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
     //lockSave: 清單儲存類(updateUsersList / updateTokensList / updateIpsList)之雙擊防護(後端, 見 lockSave.mjs, ADR-074):
     //同一操作者之同一儲存處理中再送出即 reject 'saveInProgress'
     let lockSave = createLockSave(cst)
+
+    //tokenLookup: 依權杖字串查列(見 tokenLookup.mjs): 同一權杖之再次查找以主鍵取列, 不讀整張 tokens 表(過期列保留而只增不減, ADR-011/012);
+    //清單存檔可把一列之權杖字串改成與另一列相同, 故其寫入期間停用對照表(hold)
+    let tokenLookup = createTokenLookup(woItems.tokens)
 
     //legacyPm: 進行中之升級遷移(migrateLegacyAppTokens)之 promise, 同時多次呼叫共用同一個; 無進行中為 null.
     //讀取端(loadActor)不依賴遷移狀態: 尚未定案之舊列一律依升級前規則判定, 不在鎖內等待遷移(遷移持 tokens 表鎖, 等待它可與已持鎖之站點互鎖)
@@ -705,7 +710,7 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
     let getTokenRowByToken = async (token) => {
 
         //tks
-        let tks = await woItems.tokens.select({ token })
+        let tks = await tokenLookup.select(token)
         //console.log(`...tokens.select`)
 
         //ntks
@@ -804,7 +809,7 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
 
         //tks
         // token = UUIDv7 (128-bit entropy) + LMDB in-memory, timing side-channel 無實務利用空間; password 已修 timing-safe 但 token 比對保留 === 為設計取捨.
-        let tks = await woItems.tokens.select({ token })
+        let tks = await tokenLookup.select(token)
         //console.log(`...tokens.select`)
         // console.log('tks', tks)
 
@@ -930,7 +935,7 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
         let errTemp = null
 
         //tks
-        let tks = await woItems.tokens.select({ token })
+        let tks = await tokenLookup.select(token)
         //console.log(`...tokens.select`)
 
         //ntks
@@ -1037,7 +1042,7 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
         let errTemp = null
 
         //tks
-        let tks = await woItems.tokens.select({ token })
+        let tks = await tokenLookup.select(token)
         //console.log(`...tokens.select`)
 
         //ntks
@@ -2376,6 +2381,8 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
                     })
 
                     //寫入階段: 刪除 → 新增 → 修改, 任一步 reject 即停止後續步驟 (不回滾, ADR-044); 同一表鎖內, 刪除與修改皆 mustExist(只改不增, 列已不存在 → rowNotFound 而不新增殘缺列)
+                    //tokens 路徑: 清單存檔可把 session 列之權杖字串改成與他列相同, 寫入逐筆落地, 其間停用查列對照表使重複字串照舊拒絕(寫入中途失敗亦同, finally 釋放)
+                    let releaseLookup = woName === 'tokens' ? tokenLookup.hold() : null
                     let errWrite = null
                     try {
 
@@ -2401,6 +2408,11 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
                     }
                     catch (err) {
                         errWrite = err
+                    }
+                    finally {
+                        if (releaseLookup !== null) {
+                            releaseLookup()
+                        }
                     }
 
                     //users 路徑: 撤銷本批欲刪除與欲停用(isActive==='n')者名下全部 token, 避免 orphan token 仍可 checkToken/refreshToken 續命 (ADR-037).

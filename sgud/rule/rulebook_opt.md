@@ -50,7 +50,7 @@
   | `procCore.mjs` `password !== confirmPassword`(註冊) | 同一請求之兩個欄位 | 否(同一提交者自己之輸入互比, 無對照之秘密) | 保留 |
   | `procCore.mjs` `get(t, 'token', '') === exceptToken`(列出本人其他權杖時排除本次權杖) | 庫內各列 token 對已通過驗證之呼叫者自己之 token | 否(呼叫者已持有此 token, 且不可自選任意猜測值——須先通過驗證) | 保留 |
   | `procCore.mjs` `get(u, 'password', '') !== get(vu, 'password', '')`(`recheckUser`: 鎖內新鮮列對鎖外已驗證之列) | 兩個皆為伺服端自庫內取得之密碼雜湊, 無任何一側由呼叫端提供 | 否(無攻擊者可控之一側, 回應時間不隨攻擊者輸入而變) | 保留 |
-  | `procCore.mjs` `_checkToken` 之 `tokens.select({ token })` | 以呼叫端 token 為鍵之記憶體庫索引查詢(UUIDv7, 128 位元亂度) | 是 | 非 JS 字串逐位比對; 既有設計取捨(同處註解), 不適用 |
+  | `procCore.mjs` `_checkToken` 之 `tokenLookup.select(token)`(`server/tokenLookup.mjs`; 命中時 `r.token === token`, 未命中走 `tokens.select({ token })`) | 以呼叫端 token 為鍵之對照表(Map)雜湊查找或資料庫全表比對(UUIDv7, 128 位元亂度) | 是 | 鍵查找後之字串相等(以呼叫端值取到對應列才比對, 不逐位暴露未知秘密); 既有設計取捨(同處註解), 不適用 |
   | `srLog.mjs` `token === undefined \|\| null \|\| ''` | 空值判斷 | 否 | 保留 |
   | `PageLogin.vue`／`PageUser.vue` 之密碼確認 | 同一表單兩欄位(瀏覽器端) | 否 | 保留 |
   | `users.mjs` `isForceChangePw !== 'y'` 等旗標比較 | 固定旗標 | 否 | 保留 |

@@ -18,7 +18,6 @@ import dropRight from 'lodash-es/dropRight.js'
 import groupBy from 'lodash-es/groupBy.js'
 import sortBy from 'lodash-es/sortBy.js'
 import cloneDeep from 'lodash-es/cloneDeep.js'
-import delay from 'wsemi/src/delay.mjs'
 import isarr from 'wsemi/src/isarr.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
@@ -392,8 +391,12 @@ function login(account, password, opt = {}) {
 
     let core = async() => {
 
-        //delay
-        await delay(1000)
+        //waitFun, 因須使用webKey故須等待syncState(同 autoLogin); 登入表單僅於 autoLogin 結束後顯示, 正常情況已就緒而立即通過.
+        //取得網站資訊失敗者 syncState 不會成立(autoLogin 已等過), 限時 1 秒後交由下方 webKey 檢查照舊提示
+        await waitFun(() => {
+            return get(vo, '$store.state.syncState', false)
+        }, { timeInterval: 100, timeoutMs: 1000 })
+            .catch(() => {})
 
         //$keyLS
         let $keyLS = get(vo, '$store.state.webInfor.webKey', '')

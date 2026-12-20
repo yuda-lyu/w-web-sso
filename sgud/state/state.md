@@ -39,6 +39,7 @@
 | e2e 單開自動換埠(測試基礎設施; 排程第 309 項, 2026-11-05 ws309) | **已導入**: 基準埠 11007 / 8080 被他人占用時整組位移、只殺身分已確認屬本實例者(runner 與服務管理器)、畫面含埠 5 流程 16 張由比對端覆蓋(標準圖 0 變動)、前端 dev server 就緒後核對實際埠; 沒有占用時埠與行為與導入前相同. 細節與驗證見下〈第 309 項〉 | R-E2E-PORT-01(`rulebook_test.md`) | `unit-e2ePortReserve`(17)、`unit-e2ePortOverlay`(12); 15 個 e2e 檔 `compareBuf` 接線 |
 | dev server `/api` proxy 重用連線(測試基礎設施; 排程第 324 項, 2026-11-07 ss324) | **已做**: `vue.config.js` 之 proxy 帶 keep-alive agent(原 http-proxy 預設每請求新開連線並送 `Connection: close`, 兩段各留 TIME_WAIT); 分拆 e2e 之 TIME_WAIT 峰值 17,979 → 407; 細節見下〈第 324 項〉 | R-E2E-PROXY-01(`rulebook_test.md`) | `unit-devProxyKeepAlive`(3) |
 | 外部匯入(例:業主 AD 使用者清單) | **未做**(預期功能;無入口.2026-06 雛形被當死碼誤刪;現外部只能以 app 權杖整表存檔,會刪光清單外使用者);排程第 113 項 | R-IMPORT-01(`rulebook_import.md`) | — |
+| 依權杖字串查列(checkToken / 查目標權杖 / refreshToken / 登出)與登入表單送出(Gitea #372; ADR-112 / R-TOKEN-LOOKUP-01) | **已做(晚於 1.1.121)**: 查列經 `server/tokenLookup.mjs`(權杖→主鍵對照表, 命中以 `selectByPk` 重讀核對, 撤銷 / 停用 / 改期限含他程序寫入立即生效; 上限 100,000; 後台清單存檔寫入期間停用)——同一權杖第二次起不讀整張表; 每權杖首次與查無之字串仍全表讀; 登入不再固定等待 1 秒, 改等 `syncState`(限時 1 秒). 次要索引不擴充 ORM 層(比較見 ADR-112) | R-TOKEN-LOOKUP-01(`rulebook_mechanism.md`) | `unit-tokenLookup`(24; 含真 w-orm-lmdb 雙行程)、`api-getuserinfor`、`api-passwordsession`、`unit-loginSubmit`、`e2e-login` |
 
 ## 第 111 項: 多人同時編輯之寫入契約(第二波已實作, 2026-10-23 sso-run01)
 

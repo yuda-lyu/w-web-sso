@@ -75,6 +75,19 @@
 
 - **不得**: 把省略 opt 之呼叫當作「第 1 層」; 於 `listFiles` 後以過濾層數代替 `levelLimit`(會先窮舉整棵樹); 於測試端以 `legacy/` 之輸出當層數之真理(夾具無子資料夾).
 
+## R-TOKEN-LOOKUP-01: 逐請求之權杖字串查列經 `server/tokenLookup.mjs`, 不讀整張 tokens 表(2026-12-20, Gitea #372, ADR-112)
+
+軸: 查列站點(checkToken、查目標權杖、refreshToken、logoutByToken、封鎖計時器) × 列之變動(無、改期限、撤銷刪除、改字串、重複、使用者停用/封鎖) × 寫入者(本程序、他程序) × ORM 能力(有/無 `selectByPk`).
+
+- **規則**:
+  1. 依權杖字串取列一律 `tokenLookup.select(token)`; 回傳之列恆為資料庫現值(命中者以 `selectByPk` 重讀並核對字串), 故撤銷、停用、改期限含他程序寫入皆立即生效; 不得改成快取列內容或快取查無結果.
+  2. 任何能改既有列之權杖字串、或使兩列同字串之寫入(現僅後台清單存檔 `updateTabItems` 之 tokens 路徑), 寫入前取 `tokenLookup.hold()`、寫入結束(成功或失敗)於 `finally` 呼叫其回傳之釋放函數(清空對照表且其間查列一律走原查詢; 寫入逐筆落地, 只於寫入後清空者中途可見重複字串); 新增寫入入口時併判.
+  3. 不加次要索引、不向 ORM 層擴充(兩層作法之比較見 ADR-112).
+- **站點全集(2026-12-20)**: `procCore.mjs` 之 `_checkToken`、`getTokenRowByToken`、`_refreshToken`、`_logoutByToken` 為已套; `getTokenByKV` 之 `select({ [keyToken]: valueToken })` 刻意不套(僅封鎖計時器超限時呼叫, 非逐請求; 欄名可為他欄).
+- **盤點指令**: `git grep -n -E "tokens\.select\(\{ *(token\b|\[)" -- server` 應只剩 `getTokenByKV` 一行; `git grep -n "tokenLookup\." -- server` 應列 4 處 `select`、1 處 `hold`(新檔入版控前加 `--untracked`).
+- **測試**: `test/unit-tokenLookup.test.mjs`(TL-01～16 函數、TLR-01 真 w-orm-lmdb 而寫入端為另一行程 `test/tools/lmdbWriter.mjs`、TLC-01～07 procCore 接線; TLC-07 以閘門停在清單存檔寫入中途).
+- **已知限制**: 查無之字串與每權杖之首次查找仍讀整張表(與改前同); 他程序直寫造成重複字串者, 已快取者仍回原列, 至重啟或本程序清單存檔止(單一程序部署假設, 同表鎖).
+
 ## 專案特有機制(補充)
 
 - email 信件文字(標題/內文)統一存於 `server/procLang.mjs`(`regVerifyEm*` / `chpwEm*` / `resetPwEm*` 等鍵), settings 之 `kpLangExtEmail` 逐語系覆寫、`kpLangExt` 最終覆寫(2026-08-20 `2f03bc5` 起, 原 `server/template/*.html` 信件模板已移除); `procLang({})` 回傳形狀為 `r[lang][key]`.
