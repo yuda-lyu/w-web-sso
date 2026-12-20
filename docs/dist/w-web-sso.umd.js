@@ -1,5 +1,5 @@
 /*!
- * w-web-sso v1.1.123
+ * w-web-sso v1.1.124
  * (c) 2018-2021 yuda-lyu(semisphere)
  * Released under the MIT License.
  */
