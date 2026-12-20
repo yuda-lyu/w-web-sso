@@ -1,6 +1,6 @@
 {
   "name": "w-web-sso",
-  "version": "1.1.125",
+  "version": "1.1.126",
   "description": "提供使用者登入、帳號後台與權杖查驗之單一登入(SSO)網站服務",
   "main": "dist/w-web-sso.umd.js",
   "dependencies": {
@@ -10,7 +10,7 @@
     "w-data-collector": "^1.0.112",
     "w-echarts-vue": "^1.0.92",
     "w-email": "^1.1.78",
-    "w-serv-hapi": "^1.1.90",
+    "w-serv-hapi": "^1.1.91",
     "w-serv-orm": "^1.1.93",
     "w-syslog": "^1.0.107",
     "wsemi": "^1.9.120"
