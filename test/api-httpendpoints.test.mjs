@@ -61,9 +61,9 @@ import { resetToBaseSeed, deleteNonBaseSeed, restartBackend, genTempSettings } f
 // 無法乾淨斷言「延長」, 故另插一筆近未來 (未過期) token 與一筆已過期 token)
 // ===================================================================
 
-let extendTokenStr = ''       //近未來有效 token (供 refresh 延長案)
-let extendTokenOrigEnd = ''   //其原始 timeEnd, 供比對延長後變大
-let expiredTokenStr = ''      //已過期 token (供 refresh 過期 reject 案)
+let extendTokenStr = '' //近未來有效 token (供 refresh 延長案)
+let extendTokenOrigEnd = '' //其原始 timeEnd, 供比對延長後變大
+let expiredTokenStr = '' //已過期 token (供 refresh 過期 reject 案)
 
 
 async function insertSpecializedTokens() {
@@ -125,7 +125,7 @@ describe('對外 HTTP 端點 API — getSsoUsersList / refreshToken (D14)', func
     this.timeout(60000)
 
     beforeEach(async function() {
-        this.timeout(60000)
+        this.timeout(180000)
         await startServersOnce()
         //重置為 canonical base seed (3 users + 4 tokens, 含 admin token-for-admin / viewer token-for-viewer)
         await resetToBaseSeed()

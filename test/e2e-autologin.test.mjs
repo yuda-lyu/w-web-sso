@@ -6,7 +6,7 @@ import ot from 'dayjs'
 import ds from '../src/schema/index.mjs'
 import hashPassword from '../server/hashPassword.mjs'
 import { woItems } from '../g_mOrm.mjs'
-import { startServersOnce, cleanup, captureStable, captureStableWithBox, assertBaselineMatch, portCompareBuf, baseUrl, maskRegions, overlayRegions, resetToBaseSeed, deleteNonBaseSeed, launchBrowser, REGEN, backstageMenuBox, waitUntilExist } from './tools/e2e-setup.mjs'
+import { startServersOnce, cleanup, captureStable, captureStableWithBox, assertBaselineMatch, portCompareBuf, baseUrl, maskRegions, overlayRegions, resetToBaseSeed, deleteNonBaseSeed, launchBrowser, REGEN, backstageMenuBox, waitUntilExist, withAlertHeld } from './tools/e2e-setup.mjs'
 import { runBaselineCase, createBaselineGate, pageHasText, collectDomText } from './tools/e2eLib.mjs'
 import { mdiChartBoxOutline } from '@mdi/js/mdi.js'
 
@@ -308,10 +308,18 @@ async function autoLoginScreenshot(page, lang, opt = {}) {
     await page.goto(url, { waitUntil: 'networkidle', timeout: 15000 })
     await waitAutoLoginSettled(page, lang, name)
     //停滑鼠避免 hover 殘留; 提示浮窗於此期間滑入定位(同 logout E2E-004-1 之作法)
-    await page.mouse.move(0, 0)
-    await page.waitForTimeout(300)
+    let shoot = async () => {
+        await page.mouse.move(0, 0)
+        await page.waitForTimeout(300)
+        return await captureStableWithBox(page, boxTarget)
+    }
 
-    return await captureStableWithBox(page, boxTarget)
+    //E2E-005 框提示浮窗: 截圖期間使浮窗不到時關閉
+    if (name === 'E2E-005-no-redir') {
+        return await withAlertHeld(page, { text: expectedSpecText[name][lang].value }, shoot)
+    }
+
+    return await shoot()
 }
 
 

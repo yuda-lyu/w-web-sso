@@ -13,8 +13,6 @@ import iseobj from 'wsemi/src/iseobj.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import isEmail from 'wsemi/src/isEmail.mjs'
 import isPlainObj from 'wsemi/src/isPlainObj.mjs'
-import ispint from 'wsemi/src/ispint.mjs'
-import isearr from 'wsemi/src/isearr.mjs'
 import isarr from 'wsemi/src/isarr.mjs'
 import ispnum from 'wsemi/src/ispnum.mjs'
 import isbol from 'wsemi/src/isbol.mjs'
@@ -22,21 +20,12 @@ import isUserPw from 'wsemi/src/isUserPw.mjs'
 import istimemsTZ from 'wsemi/src/istimemsTZ.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
 import ispm from 'wsemi/src/ispm.mjs'
-import cint from 'wsemi/src/cint.mjs'
-import j2o from 'wsemi/src/j2o.mjs'
-import strleft from 'wsemi/src/strleft.mjs'
-import strright from 'wsemi/src/strright.mjs'
-import strdelright from 'wsemi/src/strdelright.mjs'
 import ltdtmapping from 'wsemi/src/ltdtmapping.mjs'
 import haskey from 'wsemi/src/haskey.mjs'
 import arrHas from 'wsemi/src/arrHas.mjs'
-import pm2resolve from 'wsemi/src/pm2resolve.mjs'
-import pmSeries from 'wsemi/src/pmSeries.mjs'
 import pmKeyMutex from 'wsemi/src/pmKeyMutex.mjs'
 import cache from 'wsemi/src/cache.mjs'
 import cacheSt from 'wsemi/src/cacheSt.mjs'
-import waitFun from 'wsemi/src/waitFun.mjs'
-import delay from 'wsemi/src/delay.mjs'
 import nowms2str from 'wsemi/src/nowms2str.mjs'
 import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import getDiag from 'wsemi/src/getDiag.mjs'
@@ -50,6 +39,7 @@ import hashPassword, { verifyPassword } from './hashPassword.mjs'
 import genRandomPassword from './genRandomPassword.mjs'
 import createLockSave from './lockSave.mjs'
 import createTokenLookup from './tokenLookup.mjs'
+import createBatchSelect from './batchSelect.mjs'
 import ormWrite from './ormWrite.mjs'
 import { LOG_ERR_OPT, logText, maskKv, keysUserQuery, logKey } from './srLog.mjs'
 import { hasAppPerm, isAppPermsValue, normAppPerms } from '../src/appPerms.mjs'
@@ -157,7 +147,7 @@ function htmlEscape(s) {
         .replaceAll('<', '&lt;')
         .replaceAll('>', '&gt;')
         .replaceAll('"', '&quot;')
-        .replaceAll("'", '&#39;')
+        .replaceAll('\'', '&#39;')
 }
 
 
@@ -205,6 +195,10 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
     //清單存檔可把一列之權杖字串改成與另一列相同, 故其寫入期間停用對照表(hold)
     let tokenLookup = createTokenLookup(woItems.tokens)
 
+    //selectUserByTokenVerify / selectIpByIp: 未登入者可觸發且無主鍵可用之查列(驗證信連結之代碼、來源 IP), 合併其整張表讀取(見 batchSelect.mjs, R-SCAN-01)
+    let selectUserByTokenVerify = createBatchSelect(woItems.users, 'tokenVerify')
+    let selectIpByIp = createBatchSelect(woItems.ips, 'ip')
+
     //legacyPm: 進行中之升級遷移(migrateLegacyAppTokens)之 promise, 同時多次呼叫共用同一個; 無進行中為 null.
     //讀取端(loadActor)不依賴遷移狀態: 尚未定案之舊列一律依升級前規則判定, 不在鎖內等待遷移(遷移持 tokens 表鎖, 等待它可與已持鎖之站點互鎖)
     let legacyPm = null
@@ -226,7 +220,9 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
     //而代入值為使用者自填文字或隨機新密碼 (特殊字元池含 $ & < >, 如 '$>' 經 htmlEscape 成 '$&gt;' 即被 $& 展開), 直接代入會使信中之值與實際值不同 (R-VAL-03).
     //函數回傳值不展開特殊樣式, 信中之值逐字等於 htmlEscape 之結果
     let renderEmailText = (key, lang, kvMap = {}) => {
-        if (lang !== 'eng' && lang !== 'cht') { lang = 'eng' }
+        if (lang !== 'eng' && lang !== 'cht') {
+            lang = 'eng'
+        }
         let content = get(kpLang, `${lang}.${key}`, '')
         for (let k in kvMap) {
             let v = htmlEscape(kvMap[k])
@@ -386,7 +382,8 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
         let errTemp = null
 
         //oips
-        let oips = await woItems.ips.select({ [keyIp]: valueIp })
+        //以 IP 查列者為每次連線之封鎖檢查(未登入者可觸發), 經合併讀取 (R-SCAN-01)
+        let oips = await (keyIp === 'ip' && isestr(valueIp) ? selectIpByIp(valueIp) : woItems.ips.select({ [keyIp]: valueIp }))
             .catch((err) => {
                 errTemp = err
             })
@@ -706,6 +703,24 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
     }
 
 
+    //emitToken: 以呼叫者權杖查得唯一之列時, 將該列交給 opt.onToken(同步函數, 選用; HTTP 路由據以於查得後以列主鍵計次, R-CNT-01); 查無與重複者不呼叫
+    let emitToken = (opt, tk) => {
+        let onToken = get(opt, 'onToken')
+        if (isfun(onToken)) {
+            onToken(tk)
+        }
+    }
+
+
+    //rejectIfNoToken: 權杖查無者 reject 'invalid token'; 重複者不在此判定(交由鎖內之重讀)
+    let rejectIfNoToken = async (token) => {
+        let tks = await tokenLookup.select(token)
+        if (size(tks) === 0) {
+            return Promise.reject(`invalid token`)
+        }
+    }
+
+
     //getTokenRowByToken: 以權杖字串取唯一權杖列, 查無或重複 reject
     let getTokenRowByToken = async (token) => {
 
@@ -834,6 +849,9 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
         let tk = get(tks, 0, '')
         // console.log('tk', tk)
 
+        //emitToken
+        emitToken(opt, tk)
+
         //userId, 呼叫統計(staToken)以此為「誰在呼叫」: 系統服務用途金鑰之 userId 欄為建立者(稽核用, 非身分; ADR-095),
         //統計改記其應用系統身分 app:<金鑰主鍵>, 否則其用量被合併到建立者名下 (外審 sol#11)
         let usageLog = getAppUsage(tk)
@@ -855,7 +873,7 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
 
 
     //checkTokenByObj
-    let checkTokenByObj = async (tk, opt = {}) => {
+    let checkTokenByObj = async (tk, opt = {}) => { // eslint-disable-line no-unused-vars
         let errTemp = null
 
         //_checkTokenByObj
@@ -918,19 +936,23 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
 
     //refreshToken
     //讀取、驗證與續期寫入皆在 tokens 表鎖內(S02): 讀到之 token 於寫入前不會被登出 / 撤銷插隊刪除, 且寫入為只改不增, 不致把已刪之 token 以殘缺列新增回庫 (X5)
-    let refreshToken = async (token) => {
+    //opt.onToken: 見 emitToken
+    let refreshToken = async (token, opt = {}) => {
 
         //defense-in-depth NoSQL operator injection guard (reject key 名, 對齊 token 鏈統一 tokenExpired)
         if (!isestr(token)) {
             return Promise.reject('tokenExpired')
         }
 
-        return await withTabLocks(['tokens'], () => _refreshToken(token))
+        //先於鎖外判定存在: 查無即回, 不取鎖(查無之請求不得佔用表鎖, R-SCAN-01); 存在者取鎖後重讀再判
+        await rejectIfNoToken(token)
+
+        return await withTabLocks(['tokens'], () => _refreshToken(token, opt))
     }
 
 
     //_refreshToken, 須於 tokens 表鎖內呼叫
-    let _refreshToken = async (token) => {
+    let _refreshToken = async (token, opt = {}) => {
 
         let errTemp = null
 
@@ -958,6 +980,9 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
         //tk
         let tk = get(tks, 0, '')
         // console.log('tk', tk)
+
+        //emitToken
+        emitToken(opt, tk)
 
         //應用系統金鑰不給期限, 無續期可言: 一律拒絕(固定錯誤鍵, ADR-095; 原會把 timeEnd 改為「現在＋登入效期」而縮短之, S-3)
         if (get(tk, 'isApp', '') === 'y') {
@@ -1025,19 +1050,23 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
 
     //logoutByToken
     //讀取與刪除在 tokens 表鎖內(S03); 刪除未命中回報既有鍵 'can not delete the token'
-    let logoutByToken = async (token) => {
+    //opt.onToken: 見 emitToken
+    let logoutByToken = async (token, opt = {}) => {
 
         //defense-in-depth NoSQL operator injection guard (reject key 名, 對齊 token 鏈統一 tokenExpired)
         if (!isestr(token)) {
             return Promise.reject('tokenExpired')
         }
 
-        return await withTabLocks(['tokens'], () => _logoutByToken(token))
+        //先於鎖外判定存在: 查無即回, 不取鎖(同 refreshToken); 存在者取鎖後重讀再判
+        await rejectIfNoToken(token)
+
+        return await withTabLocks(['tokens'], () => _logoutByToken(token, opt))
     }
 
 
     //_logoutByToken, 須於 tokens 表鎖內呼叫
-    let _logoutByToken = async (token) => {
+    let _logoutByToken = async (token, opt = {}) => {
 
         let errTemp = null
 
@@ -1065,6 +1094,9 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
         //tk
         let tk = get(tks, 0, '')
         // console.log('tk', tk)
+
+        //emitToken
+        emitToken(opt, tk)
 
         //userId
         let userId = get(tk, 'userId', '')
@@ -1271,11 +1303,16 @@ function proc(woItems, procOrm, { srLog, diag = getDiag(), srEmail, salt, minExp
             return Promise.reject('verifyEmailInvalidToken')
         }
 
+        //先於鎖外判定存在: 查無即回, 不取鎖(公開入口, 查無之請求不得佔用 users 表鎖, R-SCAN-01); 存在者取鎖後重讀再判
+        if (size(await selectUserByTokenVerify(token)) === 0) {
+            return Promise.reject('verifyEmailInvalidToken')
+        }
+
         //查找、檢查與寫入於 users 表鎖內(S05): timeVerified 為雙方欄位(後台可改、驗證信連結亦寫), 系統直寫須取表鎖, 後台持舊畫面存檔才會被偵測而拒收 (V4)
         return await withTabLocks(['users'], async () => {
 
             //以 tokenVerify 查找使用者
-            let us = await woItems.users.select({ tokenVerify: token })
+            let us = await selectUserByTokenVerify(token)
             if (size(us) === 0) {
                 return Promise.reject('verifyEmailInvalidToken')
             }

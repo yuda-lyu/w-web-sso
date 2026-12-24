@@ -37,7 +37,7 @@
 ## e2e 共用設施(w-package-tools-e2e)
 
 - **關聯**: devDependency `w-package-tools-e2e`(2026-09-29 起 `^1.0.2`, 2026-09-30 起 `^1.0.3`(ADR-078), 2026-10-01 起 `^1.0.6`(ADR-079), 2026-10-30 起 `^1.0.12`(b-sso2: 1.0.12 刪 `parseListenerPids`, 本專案刪橋接之該行); 規格、API、採用步驟、等價驗證協定見其 README); 單一橋接 `test/tools/e2eLib.mjs`(52 個匯出名〔51 個模組＋`INK_PAD`〕, 皆 `'w-package-tools-e2e/src/<模組>.mjs'`; 2026-10-30 前為 53 個, 含已移除之 `parseListenerPids`); w-web-perm / w-web-api / w-web-task 各以自己之 `test/tools/e2eLib.mjs` 引用同一套件. 沿革: 2026-09-27 起本專案 `./srcPack` 為抽提種子, 四專案以相對路徑共用; 2026-09-29 套件發布 1.0.2(內容即 srcPack: 逐檔比對僅 JSDoc 與引號寫法差異, `launchChromium` 轉接檔所轉呼叫之實作與已裝 1.0.1 相同; 見 ADR-073)後四專案改指套件, `./srcPack` 刪除.
-- **判斷**: 套件由其主責者審計、擴充、發布; 本專案不改套件內容. 在本專案(或姊妹專案)遇到共用設施之缺陷或需擴充之功能, 整理成「徵狀、重現步驟、建議修法與測試」回報業主, 由套件端改版; 不在本專案另寫 patch 或複製模組回來改. 建議檔落專案根目錄(如 `建議w-package-tools-e2e調整.md`), 業主發布後自行刪除; 升版後本專案文件中指向該檔之句改寫為「已發布 x.y.z」並附修復紀錄(2026-09-30 1.0.3 為例, ADR-078).
+- **判斷**: 套件由其主責者審計、擴充、發布; 本專案不改套件內容. 在本專案(或姊妹專案)遇到共用設施之缺陷或需擴充之功能, 整理成「徵狀、重現步驟、建議修法與測試」, 依全域設定 §5.2 向套件庫發 issue(派工中之 agent 寫入報告由主控轉知), 由套件端改版; 不在本專案另寫 patch 或複製模組回來改, 亦不再於專案根目錄放建議檔; 升版後本專案文件中指向該檔之句改寫為「已發布 x.y.z」並附修復紀錄(2026-09-30 1.0.3 為例, ADR-078).
 - **處理**:
   - 套件升版: 先以 `npm pack w-package-tools-e2e@<版>` 取 tarball 與已安裝版逐檔 diff, 列出**行為差異清單**(只改註解 / 排版者不算); `npm install -D w-package-tools-e2e@<版>`(四專案同步). **驗證範圍依差異清單決定, 不預設重跑全套**: 無行為差異 → 橋接檔載入檢查(全部匯出皆為函式, 1.0.3 為 53 個)＋抽查一個 e2e 檔即可; 會改像素之變更 → 先以呼叫處與分支盤出受影響之案例, 以 `--write-mode changed` 只重產該些案例(`[write]`／`[keep]` 逐張印原因, 可與盤點互證), 產前後全目錄 md5 比對只變預期者, 逐張審圖後經 `runIsolatedE2e` 之 `targets` 比對(1.0.3 之做法, ADR-078); 有差異 → 只跑用到該模組之測試(截圖 / 紅框 / 遮罩 / 管線之變更會動到標準圖, 依套件 README「改版須知」與等價驗證協定: 快照 → `E2E_BASELINE_OUT_DIR` 產到 `test/_tmp/` → `compareImageDirs` 對 `test/pics` → `--write-mode changed` 須零寫出). 殷鑑: 2026-09-29 切換 1.0.2 時已證明程式碼一致仍四專案全套重跑, 業主指正浪費時間.
   - **差異清單要含依賴, 不只看 `src/`**: 套件之 `dependencies` 升版(尤其 `playwright`)即換截圖用之 Chromium, 每張標準圖都可能變, 此時依差異推出之驗證範圍就是全部 e2e 比對(1.0.6 實例: src 與 1.0.3 逐檔相同, 但 playwright `^1.62.1` → `^1.63.0` 使 Chromium 151 → 153, ADR-079). 先查 `node_modules/playwright-core/browsers.json` 之 chromium revision 新舊是否不同, 相同則不必全跑.
@@ -45,11 +45,11 @@
 
 ## e2e 全套跑法(多開; 2026-11-04 ws302, 排程第 302 項, R-E2E-SHARD-01)
 
-- **關聯**: `test/tools/e2eShard.json`(分組設定)、`test/tools/e2e-setup.mjs`(`resolveE2ePort`、`genTempSettings`、`argsOf`)、`test/tools/run-e2e-isolated.mjs`、`vue.config.js`(proxy 目標讀 `E2E_PORT_OFFSET`)、`node_modules/w-package-tools-e2e/tools/shardE2e.mjs`(README §2.11)、主控 `C:/opensrcOper/tools/full-suite.mjs`; 規則與判準見 `sgud/rule/rulebook_test.md`「e2e 分組多開」.
+- **關聯**: `test/tools/e2eShard.json`(分組設定)、`test/tools/e2e-setup.mjs`(`resolveE2ePort`、`genTempSettings`、`argsOf`)、`test/tools/run-e2e-isolated.mjs`、`vue.config.js`(proxy 目標讀 `E2E_PORT_OFFSET`)、`node_modules/w-package-tools-e2e/tools/shardE2e.mjs`(README §2.11)、主控之全套執行工具 `full-suite.mjs`; 規則與判準見 `sgud/rule/rulebook_test.md`「e2e 分組多開」.
 - **判斷**: 「全套」只有**最末輪由主控於凍結碼跑**, 或提示詞明寫要你跑時才跑(其餘輪只跑受影響之測試, 見 rulebook「改動範圍 → 測試檔」); 此時用本節跑法, 不再用 `npm test` / `run-e2e-isolated.mjs` 單一序列(約 100~116 分). `npm test` 與未設 `E2E_PORT_OFFSET` 時之一切行為不變, 單檔 / 受影響測試照舊以單一 mocha 在正式目錄跑. 分組工具只比對、不寫標準圖.
 - **處理**:
   1. **起跑前**: `netstat -ano | grep -E ":(11007|8080) " | grep LISTENING` 確認正式埠無人(**先停開發服務**: 實例複製 `db` 時若正式後端正在寫入, lmdb 可能不一致); 預檢會對每個實例之每個埠試綁定, 未過即報錯並列占用者, 不沿用.
-  2. **指令**: `node C:/opensrcOper/tools/full-suite.mjs <套件根> --log-base <路徑前綴>`——內部自取鎖(`rest` 段 `--lock`、e2e 段 `--lock-exclusive`), **不要自己再包鎖**; 可能先等鎖, 故以 detached 啟動(`nohup … > ./tmp/<名>.out 2>&1 &`, 外層可用不帶鎖之 `quiet-run` 包住並給足 `--timeout`)、分段等待(單段 ≤ 9 分鐘之 until 迴圈)。log: `<前綴>.rest.log`、`<前綴>.e2e.log`、各組 `<前綴>.e2e-out/group<N>.log` 與 `group<N>.result.json`。只看分組不跑: `node node_modules/w-package-tools-e2e/tools/shardE2e.mjs --plan`(不取鎖、不建實例)。
+  2. **指令**: `node <主控工具夾>/full-suite.mjs <套件根> --log-base <路徑前綴>`——內部自取鎖(`rest` 段 `--lock`、e2e 段 `--lock-exclusive`), **不要自己再包鎖**; 可能先等鎖, 故以 detached 啟動(`nohup … > ./tmp/<名>.out 2>&1 &`, 外層可用不帶鎖之 `quiet-run` 包住並給足 `--timeout`)、分段等待(單段 ≤ 9 分鐘之 until 迴圈)。log: `<前綴>.rest.log`、`<前綴>.e2e.log`、各組 `<前綴>.e2e-out/group<N>.log` 與 `group<N>.result.json`。只看分組不跑: `node node_modules/w-package-tools-e2e/tools/shardE2e.mjs --plan`(不取鎖、不建實例)。
   3. **耗時分組**: 把一次全套之實測耗時寫回設定——`node node_modules/w-package-tools-e2e/tools/shardE2e.mjs --update-durations --out-dir <新夾>`(取 `quiet-run --lock-exclusive`)——只寫 `durations`, 不改其他鍵; 之後 `--plan` 看分組是否更平均. 新增 / 刪除 e2e 檔不必改 json(動態列舉, 缺 durations 者以平均估算)。
   4. **新增 / 改寫 e2e 檔後**: 依 R-E2E-SHARD-01 第 3 條判定是否畫面含埠(標準圖顯示使用者之 `redir`、`baseUrl` / `apiUrl` 衍生之網址文字), 是則加入 `officialOnly`; 否則不必動. 判定法: 以 `E2E_PORT_OFFSET=100` 起臨時實例、`E2E_BASELINE_OUT_DIR` 產圖、`compareImageDirs` 對 `test/pics`(不動標準圖; 作法見全域技能 full-run-and-instances §5)。
   5. **結束後**: 工具自行收尾並回驗(實例、連結、埠); 仍須確認 `netstat` 無 11007 / 8080 / 位移埠之殘留、`./tmp/e2e-shards/` 為空、`git status test/pics` 為空、`./testPending/` 無本輪新增、`dist/index.html` 已刪(見下節)。工具被硬殺(`taskkill /F`)時不會收尾, 由**下次開跑**清除殘留實例, 不要手動遞迴刪 `tmp/e2e-shards`(實例內有 junction 連回正式 `node_modules` 與 `test/pics`)。
@@ -58,7 +58,7 @@
 
 ## e2e 單開遇埠被占用(自動換埠; 2026-11-05 ws309, R-E2E-PORT-01)
 
-- **關聯**: `test/tools/e2ePorts.mjs`(基準埠與保留)、`e2e-setup.mjs`、`run-e2e-isolated.mjs`、`e2ePortOverlay.mjs`; 規格 `C:/opensrcOper/dspec/e2e埠與多套件同跑.md`; 套件 README §2.12; 規則見 `sgud/rule/rulebook_test.md` R-E2E-PORT-01.
+- **關聯**: `test/tools/e2ePorts.mjs`(基準埠與保留)、`e2e-setup.mjs`、`run-e2e-isolated.mjs`、`e2ePortOverlay.mjs`; 主控規格〈e2e埠與多套件同跑〉; 套件 README §2.12; 規則見 `sgud/rule/rulebook_test.md` R-E2E-PORT-01.
 - **判斷**: 單檔 / 受影響測試(在正式目錄以單一 mocha 跑)啟動時若 11007 或 8080 被別的套件占用, 輸出會有 `[e2e-port] 基準埠 [11007, 8080] → 實際埠 [11107, 8180](位移 100)` 與占用者(PID、映像)——這是預期, 不是錯誤, 測試照跑; 沒有占用時無此行(或印 `埠 [11007, 8080](基準埠)`). 8080 常被 w-pubsub、w-serv-broadcast、w-flow-vue 占用.
 - **處理**:
   1. **不殺占用者**: 看到位移就接受; 要沿用本機自己已起之開發服務(後端 11007 / 前端 8080)才手動設 `E2E_PORT_OFFSET=0`(此時 `restartBackend` 遇他人占用拋錯而不殺; 逐檔 runner 每檔前遇非本實例之監聽者會中止).

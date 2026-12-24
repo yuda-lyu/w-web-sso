@@ -5,7 +5,7 @@ import ot from 'dayjs'
 import ds from '../src/schema/index.mjs'
 import hashPassword from '../server/hashPassword.mjs'
 import { woItems } from '../g_mOrm.mjs'
-import { startServersOnce, cleanup, captureStableWithBox, assertBaselineMatch, portCompareBuf, baseUrl, resetToBaseSeed, deleteNonBaseSeed, launchBrowser } from './tools/e2e-setup.mjs'
+import { startServersOnce, cleanup, captureStableWithBox, assertBaselineMatch, portCompareBuf, baseUrl, resetToBaseSeed, deleteNonBaseSeed, launchBrowser, withAlertHeld } from './tools/e2e-setup.mjs'
 import { runBaselineCase, createBaselineGate, itemsUnionBox } from './tools/e2eLib.mjs'
 
 
@@ -337,15 +337,16 @@ async function runWebKeyMissingLogout(page, lang) {
     await page.locator(`text="${t.logout}"`).first().click()
 
     //$alert 為自訂 DOM 元素 (wsemi domAlert) 非 native dialog, page.on('dialog') 不會 fire.
-    //等 body 內出現含 noWebKey 文字的 DOM (alert 浮出後即可見) → 截 stage1 → 等 alert 移除
+    //等兩個 alert 浮出 (src/plugins/mUI.mjs logout: failedLogoutForNoWebKey 與其 .catch 之 failedLogoutForCatch) → 截 stage1 → 等 alert 移除
     //domAlert id 格式: alt-{genID()}, 可用 div[id^="alt-"] 定位 alert 容器
-    await page.waitForFunction((needle) => document.body.innerText.includes(needle), t.noWebKey, { timeout: 10000 })
 
-    //[stage1] 截「$alert 顯示中」畫面 — alert 已浮出但尚未淡出, 框 alert 元素本身
+    //[stage1] 截「$alert 顯示中」畫面 — alert 已浮出但尚未淡出, 框 alert 元素本身; 截圖期間由 withAlertHeld 使 alert 不到時關閉
     //park 滑鼠避免 hover 殘留影響截圖
-    await page.mouse.move(0, 0)
-    await page.waitForTimeout(300)
-    let bufAlert = await captureStableWithBox(page, page.locator('div[id^="alt-"]').first())
+    let bufAlert = await withAlertHeld(page, { text: t.noWebKey, count: 2 }, async () => {
+        await page.mouse.move(0, 0)
+        await page.waitForTimeout(300)
+        return await captureStableWithBox(page, page.locator('div[id^="alt-"]').first())
+    })
 
     //等 user name 仍在 (alert 尚存時 user view 確認)
     await page.waitForFunction((m) => document.body.innerText.includes(m), testUsers.user.name, { timeout: 10000 })

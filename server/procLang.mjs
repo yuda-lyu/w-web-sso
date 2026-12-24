@@ -1,30 +1,7 @@
 import get from 'lodash-es/get.js'
 import each from 'lodash-es/each.js'
-import map from 'lodash-es/map.js'
-import size from 'lodash-es/size.js'
-import keys from 'lodash-es/keys.js'
-import trim from 'lodash-es/trim.js'
 import iseobj from 'wsemi/src/iseobj.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
-import isestr from 'wsemi/src/isestr.mjs'
-import ispint from 'wsemi/src/ispint.mjs'
-import isearr from 'wsemi/src/isearr.mjs'
-import ispnum from 'wsemi/src/ispnum.mjs'
-import istimemsTZ from 'wsemi/src/istimemsTZ.mjs'
-import isfun from 'wsemi/src/isfun.mjs'
-import ispm from 'wsemi/src/ispm.mjs'
-import cint from 'wsemi/src/cint.mjs'
-import sep from 'wsemi/src/sep.mjs'
-import j2o from 'wsemi/src/j2o.mjs'
-import strleft from 'wsemi/src/strleft.mjs'
-import strright from 'wsemi/src/strright.mjs'
-import strdelright from 'wsemi/src/strdelright.mjs'
-import ltdtDiffByKey from 'wsemi/src/ltdtDiffByKey.mjs'
-import ltdtmapping from 'wsemi/src/ltdtmapping.mjs'
-import haskey from 'wsemi/src/haskey.mjs'
-import arrHas from 'wsemi/src/arrHas.mjs'
-import pm2resolve from 'wsemi/src/pm2resolve.mjs'
-import pmSeries from 'wsemi/src/pmSeries.mjs'
 
 
 let kpLang = {
@@ -851,6 +828,11 @@ let kpLang = {
     invalidUserQueryKey: {
         eng: 'Invalid query field. Please use id, account, email or name.',
         cht: '查詢欄位無效，請使用 id、account、email 或 name。',
+    },
+    //HTTP 路由之封鎖檢查: 來源 IP 封鎖中 (ADR-113; 資料通道之同一檢查由 w-conver-hapi 回 'permission denied')
+    ipBlocked: {
+        eng: 'Requests from this IP address are temporarily blocked. Please try again later.',
+        cht: '此 IP 位址之請求已被暫時封鎖，請稍後再試。',
     },
     // tokenInvalid: {
     //     eng: 'Your session has expired. Please log in again.',

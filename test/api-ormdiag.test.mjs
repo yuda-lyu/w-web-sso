@@ -182,7 +182,7 @@ describe('api-ormdiag w-serv-orm 診斷輸出導入 srLog 與外來值入口遮�
         if (child !== null && !exited) {
             child.kill()
             let t0 = Date.now()
-            while (!exited && Date.now() - t0 < 15000) {
+            while (!exited && Date.now() - t0 < 15000) { // eslint-disable-line no-unmodified-loop-condition
                 await sleep(100)
             }
         }
@@ -273,7 +273,8 @@ describe('api-ormdiag w-serv-orm 診斷輸出導入 srLog 與外來值入口遮�
         assert.ok(!stdout.slice(linesBefore).includes(ECHO), 'stdout 不含憑證回顯')
     })
 
-    it('ORMDIAG-004 HTTP 端點(GET /api/logoutByToken)之資料表 reject 含憑證: 回遠端之 msg 已遮罩, srLog 之 api-error 只寫類別摘要', async function() {
+    it('ORMDIAG-004 HTTP 端點(GET /api/logoutByToken)之資料表 reject 含憑證: 回遠端者為固定語系鍵(不含錯誤原文), srLog 之 api-error 只寫類別摘要', async function() {
+        //spec(ADR-113, R-ROUTE-01): 非已知失敗之錯誤原文(含遮罩後者)不外送, 一律改回固定鍵
         this.timeout(60000)
         let nBefore = readLogs().filter((o) => o.event === 'api-error' && o.key === '(Error)').length
         fs.writeFileSync(REJECT_FILE, 'on')
@@ -285,10 +286,7 @@ describe('api-ormdiag w-serv-orm 診斷輸出導入 srLog 與外來值入口遮�
         finally {
             fs.rmSync(REJECT_FILE, { force: true })
         }
-        assert.strictEqual(body.state, 'error')
-        let s = JSON.stringify(body)
-        assert.ok(s.includes('driver auth failed'), `保留診斷文字: ${s}`)
-        assert.ok(!s.includes(ECHO), `回應不得含憑證回顯: ${s}`)
+        assert.deepStrictEqual(body, { state: 'error', msg: 'anUnexpectedErrorOccurred' })
         //srLog(D6): reject 原值為 Error, key 只寫 getDiagBriefErr 之類別摘要, 不含驅動錯誤原文與憑證回顯
         let errs = await waitLogs((o) => o.event === 'api-error' && o.key === '(Error)', nBefore + 1)
         assert.strictEqual(errs.length, nBefore + 1, JSON.stringify(errs))

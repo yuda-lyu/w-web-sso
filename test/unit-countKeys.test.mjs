@@ -1,7 +1,7 @@
 //unit-countKeys.test.mjs — 計數容器之鍵清理: 週期剪枝後窗內無紀錄之鍵須刪除 (R-CNT-01, ADR-089)
 //
 // 依據: CLAUDE_rulebook.md R-CNT-01; spec/設計要點與取捨.md ADR-089
-//   - kpTokenCallApi / kpIpCallApi / kpAccountLoginFailed 之鍵為權杖 / 來源 IP / 帳號(使用端可植入互異字串);
+//   - kpTokenCallApi / kpIpCallApi / kpAccountLoginFailed 之鍵為權杖列主鍵 / 來源 IP / 使用者主鍵: 只能是已驗證之識別, 不得為請求送來之原字串(查無者不建立紀錄, ADR-113);
 //     剪枝計時器對每個鍵: 窗內無紀錄 → 刪鍵(不留空陣列), 有 → 只留窗內紀錄. 修改前 tokenCallApi / ipCallApi 只換陣列、不刪鍵
 //   - 剪枝單一擁有者 pruneKpKey, 以 identity 守門: 計時器逐鍵 await 封鎖寫入之間 cleanKp* 換掉容器時, 不得以舊陣列覆蓋 / 刪除新紀錄,
 //     且不得以舊快照之紀錄作為封鎖依據(pruneKpKey 回 null, 呼叫端略過該鍵)
@@ -12,6 +12,8 @@
 //   CNT-005 原型鍵名與特殊鍵名可刪  CNT-006 大量互異鍵過期後全數退場  CNT-007 identity 守門(不覆蓋新紀錄)
 //   CNT-008 帳號容器(鍵退場、成功登入即刪鍵、行為不變)  CNT-009 容器被換掉後不以舊快照封鎖  CNT-010 窗口起點邊界(恰在窗起點者保留)
 //   CNT-011 偵測新 IP 於讀取等待期間之鍵變動
+//   CNT-012 帳號容器以使用者主鍵為鍵, 查無之帳號不建立紀錄  CNT-013 權杖容器以列主鍵為鍵而查得應封鎖之使用者
+//   CNT-014 封鎖中而無失敗紀錄之帳號不計次  CNT-015 應用系統金鑰超限者不封鎖、只留紀錄
 //   SITE-CNT-001 剪枝站點守門
 
 import assert from 'assert'
@@ -19,6 +21,7 @@ import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { buildProtect, mkSrLog, withFakeClock } from './tools/unitProc.mjs'
+import { mkEnvSso, mkProtect, errOf, PW_INIT } from './tools/unitEnv.mjs'
 
 
 let __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -353,6 +356,70 @@ describe('計數容器之鍵清理 (R-CNT-01, ADR-089)', function() {
             //spec(R-CNT-01 規則 4): 鍵於讀完清單後才取——X 已退場不復活(修改前於讀取前取鍵, X 仍被登錄), Y 同輪登錄
             assert.deepStrictEqual(env.inserted.map((o) => o.ip), ['Y'])
         })
+    })
+
+    it('CNT-012 帳號容器: 查無之帳號(大量互異字串、超長字串)不建立任何紀錄; 查得者以使用者主鍵計次, 達門檻封鎖, 成功登入即清除', async function() {
+        let env = mkEnvSso()
+        let { pp } = mkProtect(env, { numForAccountLoginFailed: 2 })
+        for (let i = 0; i < 200; i++) {
+            assert.strictEqual(await errOf(pp.loginByAccountAndPassword(`none-${i}`, 'Wrong@0000')), 'failedLoginForCatch')
+        }
+        assert.strictEqual(await errOf(pp.loginByAccountAndPassword('n'.repeat(100000), 'Wrong@0000')), 'failedLoginForCatch')
+        assert.strictEqual((await pp.getKpKeyCounts()).accountLoginFailed, 0, '查無之帳號不留紀錄')
+        //查得者: 計次後改帳號名稱, 仍為同一使用者之紀錄(鍵為主鍵而非帳號字串)
+        assert.strictEqual(await errOf(pp.loginByAccountAndPassword('auser', 'Wrong@0000')), 'failedLoginForCatch')
+        await errOf(pp.loginByAccountAndPassword('auser', 'Wrong@0000'))
+        assert.strictEqual((await pp.getKpKeyCounts()).accountLoginFailed, 1)
+        assert.strictEqual(env.users.get('u-a').timeBlocked, '', '前提: 未達門檻')
+        env.users.kp.set('u-a', { ...env.users.get('u-a'), account: 'auser2' })
+        await errOf(pp.loginByAccountAndPassword('auser2', 'Wrong@0000'))
+        assert.strictEqual((await pp.getKpKeyCounts()).accountLoginFailed, 1, '改帳號名稱後仍為同一鍵')
+        assert.notStrictEqual(env.users.get('u-a').timeBlocked, '', '同一使用者累計 3 次 > 2 即封鎖')
+        //成功登入即清除
+        await errOf(pp.loginByAccountAndPassword('buser', 'Wrong@0000'))
+        assert.strictEqual((await pp.getKpKeyCounts()).accountLoginFailed, 2)
+        assert.strictEqual((await pp.loginByAccountAndPassword('buser', PW_INIT)).account, 'buser')
+        assert.strictEqual((await pp.getKpKeyCounts()).accountLoginFailed, 1)
+    })
+
+    it('CNT-014 封鎖中而無失敗紀錄之帳號: 密碼錯誤與正確者皆拒絕, 不計次(封鎖檢查先於密碼查驗與計次)', async function() {
+        let env = mkEnvSso()
+        let { pp } = mkProtect(env)
+        env.users.kp.set('u-a', { ...env.users.get('u-a'), timeBlocked: '2099-01-01T00:00:00.000+08:00' })
+        for (let pw of ['Wrong@0000', PW_INIT]) {
+            assert.strictEqual(await errOf(pp.loginByAccountAndPassword('auser', pw)), 'failedLoginForCatch', pw)
+            assert.strictEqual((await pp.getKpKeyCounts()).accountLoginFailed, 0, '封鎖中之嘗試不留失敗紀錄')
+        }
+    })
+
+    it('CNT-013 權杖容器: 以列主鍵計次, 超限時封鎖該列之擁有者並撤銷其權杖; 列已不存在者不影響任何使用者', async function() {
+        let env = mkEnvSso()
+        let { pp, timers } = mkProtect(env)
+        for (let id of ['t-a1', 't-a1', 'gone', 'gone']) {
+            await pp.callApiByToken(id)
+        }
+        assert.strictEqual(await pp.getCountsByTokenCallApi('t-a1'), 2)
+        await timers[1]()
+        assert.notStrictEqual(env.users.get('u-a').timeBlocked, '')
+        assert.strictEqual(env.tokens.get('t-a1'), undefined)
+        assert.strictEqual(env.users.get('u-b').timeBlocked, '')
+        assert.ok(env.tokens.get('t-b1'))
+    })
+
+    it('CNT-015 權杖容器: 應用系統金鑰超限者不封鎖任何使用者、不撤銷權杖, 記一筆 debug(權杖字串遮罩後)', async function() {
+        let env = mkEnvSso()
+        let { pp, timers } = mkProtect(env)
+        env.tokens.kp.set('t-app9', { id: 't-app9', isApp: 'y', userId: '' }) //無權杖字串之列(外部程式直寫資料庫)
+        for (let id of ['t-app1', 't-app1', 't-app9', 't-app9']) {
+            await pp.callApiByToken(id)
+        }
+        await timers[1]()
+        assert.ok([...env.users.kp.values()].every((u) => u.timeBlocked === ''))
+        assert.strictEqual(env.tokens.get('t-app1').token, 'tk-app1')
+        assert.deepStrictEqual(env.srLog.logs.debug.filter((r) => r.event === 'fun-blockAccountByToken'), [
+            { event: 'fun-blockAccountByToken', key: 'appTokenSkipRateLimit', token: '(len=7)' },
+            { event: 'fun-blockAccountByToken', key: 'appTokenSkipRateLimit', token: '' },
+        ])
     })
 
 })

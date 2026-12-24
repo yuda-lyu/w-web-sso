@@ -83,10 +83,34 @@
   1. 依權杖字串取列一律 `tokenLookup.select(token)`; 回傳之列恆為資料庫現值(命中者以 `selectByPk` 重讀並核對字串), 故撤銷、停用、改期限含他程序寫入皆立即生效; 不得改成快取列內容或快取查無結果.
   2. 任何能改既有列之權杖字串、或使兩列同字串之寫入(現僅後台清單存檔 `updateTabItems` 之 tokens 路徑), 寫入前取 `tokenLookup.hold()`、寫入結束(成功或失敗)於 `finally` 呼叫其回傳之釋放函數(清空對照表且其間查列一律走原查詢; 寫入逐筆落地, 只於寫入後清空者中途可見重複字串); 新增寫入入口時併判.
   3. 不加次要索引、不向 ORM 層擴充(兩層作法之比較見 ADR-112).
-- **站點全集(2026-12-20)**: `procCore.mjs` 之 `_checkToken`、`getTokenRowByToken`、`_refreshToken`、`_logoutByToken` 為已套; `getTokenByKV` 之 `select({ [keyToken]: valueToken })` 刻意不套(僅封鎖計時器超限時呼叫, 非逐請求; 欄名可為他欄).
-- **盤點指令**: `git grep -n -E "tokens\.select\(\{ *(token\b|\[)" -- server` 應只剩 `getTokenByKV` 一行; `git grep -n "tokenLookup\." -- server` 應列 4 處 `select`、1 處 `hold`(新檔入版控前加 `--untracked`).
+- **站點全集(2026-12-23)**: `procCore.mjs` 之 `_checkToken`、`getTokenRowByToken`、`rejectIfNoToken`(`refreshToken` 與 `logoutByToken` 之鎖外存在判定)、`_refreshToken`、`_logoutByToken` 為已套; `getTokenByKV` 之 `select({ [keyToken]: valueToken })` 刻意不套(僅封鎖計時器超限時呼叫, 非逐請求; 欄名可為他欄).
+- **盤點指令**: `git grep -n -E "tokens\.select\(\{ *(token\b|\[)" -- server` 應只剩 `getTokenByKV` 一行; `git grep -n "tokenLookup\." -- server` 應列 5 處 `select`、1 處 `hold`(新檔入版控前加 `--untracked`).
 - **測試**: `test/unit-tokenLookup.test.mjs`(TL-01～16 函數、TLR-01 真 w-orm-lmdb 而寫入端為另一行程 `test/tools/lmdbWriter.mjs`、TLC-01～07 procCore 接線; TLC-07 以閘門停在清單存檔寫入中途).
-- **已知限制**: 查無之字串與每權杖之首次查找仍讀整張表(與改前同); 他程序直寫造成重複字串者, 已快取者仍回原列, 至重啟或本程序清單存檔止(單一程序部署假設, 同表鎖).
+- **已知限制**: 查無之字串與每權杖之首次查找仍讀整張表, 2026-12-23 起經合併讀取而同一時間至多一次, 且查無者不取表鎖(R-SCAN-01, ADR-113); 他程序直寫造成重複字串者, 已快取者仍回原列, 至重啟或本程序清單存檔止(單一程序部署假設, 同表鎖).
+
+## R-SCAN-01: 未登入者可觸發且無主鍵可用之查列, 整張表讀取須合併, 且不得於表鎖內先讀後判不存在(2026-12-23 ss1529, ADR-113)
+
+軸: 站點 × 同時到達數 × 到達時點(讀取前、讀取中、讀取後) × 查詢值(相同、互異) × 讀取失敗 × 寫入時點.
+
+- **規則**:
+  1. 以請求送來之值查列、該欄無索引且查無者不得快取者, 一律經 `server/batchSelect.mjs` 之 `createBatchSelect(wo, key)`: 同一時間至多一次讀取; 讀取期間到達者併入**下一次**; 不得使用到達之前已開始之讀取結果; 不留快取; 各查詢各得一份副本; 讀取失敗時該批全部以同一錯誤 reject, 其後重新讀取; 整表所得之 `null`、`undefined` 列略過不比對(外部程式直寫資料庫時可能出現).
+  2. 讀取於 `setImmediate` 開始(ORM 之讀取可為同步執行, 於到達當下即讀則無從合併).
+  3. 須取表鎖之公開入口(`refreshToken`、`logoutByToken`、`verifyEmail`), 先於鎖外判定存在, 查無即回、不取鎖; 存在者取鎖後重讀再判, 鎖內判定不得省略.
+  4. 不採負向快取; 不以字串格式先行拒絕(理由見 ADR-113〈考慮過而不採〉).
+  5. 合併讀取不設時限: 注入之 `WOrm` 其讀取須於有限時間內落定, 逾時由 ORM 或驅動之連線設定負責(寫於 README 與 `batchSelect.mjs` 之 JSDoc). 自行逾時再讀會破壞規則 1 之「至多一次」.
+- **站點全集(2026-12-23)**: `tokens.token`(`tokenLookup.mjs`)、`users.tokenVerify`(`procCore.selectUserByTokenVerify`, `verifyEmail` 鎖外與鎖內各一次)、`ips.ip`(`procCore.selectIpByIp`, 每次連線之封鎖檢查)為已套. 刻意不套: 登入與註冊之 `users.account` / `users.email` 查列(本輪範圍外, 未變).
+- **盤點指令**: `git grep -n "createBatchSelect(" -- server` 應列定義 1 處與使用 3 處(新檔入版控前加 `--untracked`).
+- **測試**: `test/unit-batchSelect.test.mjs`(BS-01～11 函數: 讀取次數界、併入下一次、交錯寫入連跑 20 次、失敗、副本、含 `null` 列之整表; BP-01～07 `procCore` 接線: 讀取次數、查無不取表鎖、鎖內重讀、查得權杖而擁有者不可用者之回應).
+
+## R-ROUTE-01: HTTP 路由(`/api/*`)一律由 `server/routeWrap.mjs` 產生, 次序固定 封鎖檢查 → 執行 → 計次(查得權杖者)→ 失敗收斂(2026-12-23 ss1529, ADR-113)
+
+- **規則**:
+  1. `WWebSso.mjs` 之 `apis` 每一項皆為 `route(...)` 或 `routeClean(...)` 之回傳, 不直接寫 `{ method, path, handler }`; 路由內不自行檢查封鎖、不自行計次、不自行包裝錯誤.
+  2. 封鎖檢查: 見 R-IPBLOCK-01; 結果恰為 `false` 才執行核心函數, 其他任何值與拋錯皆不執行(fail closed). 豁免(`exemptBlock: true`)只限以連線位址白名單自守之維運路由, 現為 `cleanKpIpCallApi`、`cleanKpAccountLoginFailed` 二條.
+  3. 計次: 核心函數查得呼叫者之唯一權杖列時呼叫 `opt.onToken(tk)`, 包裝於執行後(不論成敗)以列主鍵計次; 查無或重複者不計(R-CNT-01 規則 6). **不計 IP 次數**: 下游後端以同一個 IP 代全部使用者查驗, 計次會把整個系統封鎖.
+  4. 失敗收斂: 語系鍵、包裝內所列之固定拒絕字串(對外契約)與該路由 `isKnown` 認定者原樣回傳; 其餘一律 `anUnexpectedErrorOccurred`, srLog 只記摘要(event `api-error`; 已知與否以鍵集合判定, 不以字元形狀推測). 新增固定拒絕字串時先考慮改用語系鍵, 確須沿用者才列入 `KEYS_FIXED`.
+- **站點全集(2026-12-23)**: 9 條——`logoutSsoUser`、`checkToken`、`refreshToken`、`logoutByToken`、`getSsoUsersList`、`getSsoUserInfor`、`verifyEmail`(不計次: 其 token 為驗證信代碼)、`cleanKpIpCallApi`、`cleanKpAccountLoginFailed`(豁免封鎖檢查、不計次).
+- **測試**: `test/unit-routeWrap.test.mjs`(RW-01～12 次序、計次時點、收斂、記錄; SITE-RW-01～03 以 AST 核對 `apis` 各項皆經包裝且名稱全集相符、6 條權杖路由皆交出 `onToken`、兩條路徑用同一組取 IP 與封鎖判定函數)、`test/api-routeguard.test.mjs`(RG-01～12, 真後端; RG-08 之讀取次數須於任何使權杖超限之案之前量測, 故排在 RG-02 之後).
 
 ## 專案特有機制(補充)
 

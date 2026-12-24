@@ -2,6 +2,7 @@ import size from 'lodash-es/size.js'
 import isestr from 'wsemi/src/isestr.mjs'
 import iseobj from 'wsemi/src/iseobj.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
+import createBatchSelect from './batchSelect.mjs'
 
 
 /**
@@ -10,6 +11,7 @@ import isfun from 'wsemi/src/isfun.mjs'
  * 記「權杖字串 → 列主鍵」之對照表: 命中者以 selectByPk 重讀該列, 並核對該列之權杖字串仍相符, 故回傳者恆為資料庫現值
  * (登出、撤銷、封鎖、停用、改期限皆立即生效, 含他程序之寫入); 主鍵查無或字串已不符者移出對照表, 改走原查詢.
  * 只記「原查詢恰得 1 列」者: 查無與重複之字串每次都走原查詢, 由呼叫端照舊拒絕.
+ * 走原查詢之字串經 createBatchSelect 合併: 同一時間至多一次整張表讀取, 讀取期間到達者併入下一次, 查無之權杖再多亦不各讀一次 (R-SCAN-01, ADR-113).
  * ORM 未提供 selectByPk 者恆走原查詢.
  *
  * 清單存檔可把一列之權杖字串改成與另一列相同(該清單為唯一能如此改字串之入口), 此後原查詢得 2 列而呼叫端應拒絕;
@@ -38,6 +40,9 @@ function createTokenLookup(wo, maxSize = 100000) {
     //nHold, 停用持有數: 大於 0 者不使用亦不寫入對照表
     let nHold = 0
 
+    //selectByToken, 原查詢(以權杖字串查列)之合併版
+    let selectByToken = createBatchSelect(wo, 'token')
+
     let select = async (token) => {
 
         //cacheable, 非非空字串(查詢條件之語意不屬權杖字串)、無主鍵取列與停用中者, 走原查詢
@@ -58,7 +63,7 @@ function createTokenLookup(wo, maxSize = 100000) {
         }
 
         let genStart = gen
-        let rs = await wo.select({ token })
+        let rs = isestr(token) ? await selectByToken(token) : await wo.select({ token })
 
         if (cacheable && genStart === gen && size(rs) === 1 && isestr(rs[0].id)) {
             //並發之同一權杖查找重複放入時不得多逐出一筆

@@ -111,12 +111,13 @@ describe('權杖字串查列 (server/tokenLookup.mjs)', function() {
         assert.strictEqual(wo.nSelect, 2)
     })
 
-    it('TL-07 非字串與空字串原樣交原查詢, 不快取', async function() {
-        let wo = mkFakeWo([row('a', '')])
+    it('TL-07 非字串與空字串原樣交原查詢, 不快取; 只回欄位值相符之列, 不得回整張表', async function() {
+        let wo = mkFakeWo([row('a', ''), row('b', 'tk-b')])
         let f = createTokenLookup(wo)
         for (let v of ['', undefined, null, 5, {}]) {
-            await f.select(v)
-            await f.select(v)
+            let want = v === '' ? ['a'] : []
+            assert.deepStrictEqual((await f.select(v)).map((r) => r.id), want, String(v))
+            assert.deepStrictEqual((await f.select(v)).map((r) => r.id), want, String(v))
         }
         assert.strictEqual(wo.nSelect, 10)
         assert.strictEqual(wo.nPk, 0)

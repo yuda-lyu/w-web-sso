@@ -1,4 +1,4 @@
-//e2e 埠之單一定義與保留(排程第 309 項, 2026-11-05 ws309; 規格 C:/opensrcOper/dspec/e2e埠與多套件同跑.md E1～E8; 套件 w-package-tools-e2e >= 1.0.22 README §2.12; 規則帳本 R-E2E-PORT-01)。
+//e2e 埠之單一定義與保留(排程第 309 項, 2026-11-05 ws309; 跨套件規格〈e2e埠與多套件同跑〉E1～E8; 套件 w-package-tools-e2e >= 1.0.22 README §2.12; 規則帳本 R-E2E-PORT-01)。
 //
 //本模組為「基準埠」唯一定義處, 並於模組載入時呼叫一次 reserveE2ePorts(本實例全部基準埠)——須早於任何 resolveE2ePort／createServiceManager:
 //  e2e-setup.mjs 與 run-e2e-isolated.mjs 皆自本檔取得基準埠(ES 模組先評估被匯入者, 故先於其本體之任何取埠)。
@@ -14,8 +14,8 @@
 import { reserveE2ePorts } from './e2eLib.mjs'
 
 //api-／unit- 測試寫死之監聽埠: api-ormdiag 11307(私有後端)、api-consoleNoLeak 11309(私有後端)、unit-consoleNoLeak 11397(WWebSso serverPort)、
-//  unit-diaglog 11398(net 伺服器)與 11399(WWebSso serverPort)
-export const OTHER_TEST_PORTS = [11307, 11309, 11397, 11398, 11399]
+//  unit-diaglog 11398(net 伺服器)與 11399(WWebSso serverPort)、api-routeguard 11311(私有後端)、api-accessmatrix 11312(取路由全集之私有後端)、api-sizemsg 11313(私有後端)
+export const OTHER_TEST_PORTS = [11307, 11309, 11311, 11312, 11313, 11397, 11398, 11399]
 
 //單元測試專用之基準埠覆寫(環境變數 E2E_PORTS_FOR_UNIT_TEST="<後端埠>,<前端埠>"): 占用情境之單元測試(unit-e2ePortReserve)以作業系統配發之動態埠當基準埠,
 //  不在真實之 11007／8080 起占用者——8080 為多套件共用(w-pubsub、w-serv-broadcast、w-flow-vue), Windows 允許並存綁定而搶走對方之連線(規格 E5)。

@@ -3,7 +3,7 @@ import ot from 'dayjs'
 import ds from '../src/schema/index.mjs'
 import hashPassword from '../server/hashPassword.mjs'
 import { woItems } from '../g_mOrm.mjs'
-import { startServersOnce, cleanup, apiUrl, resetToBaseSeed, deleteNonBaseSeed } from './tools/e2e-setup.mjs'
+import { startServersOnce, apiUrl, resetToBaseSeed, deleteNonBaseSeed } from './tools/e2e-setup.mjs'
 import { callFapi } from './tools/api-setup.mjs'
 
 
@@ -142,10 +142,10 @@ async function deleteTestUsersAndTokens() {
 //回傳 { status, body } — status 為 HTTP status code, body 為 JSON parse 後物件 (符合 pm2resolve
 //格式: { state: 'success'|'error'|'cancelled', msg: <value> }).
 async function callGetSsoUserInfor(token, key, value) {
-    let url = `${apiUrl}/api/getSsoUserInfor`
-        + `?token=${encodeURIComponent(token)}`
-        + `&key=${encodeURIComponent(key)}`
-        + `&value=${encodeURIComponent(value)}`
+    let url = `${apiUrl}/api/getSsoUserInfor` +
+        `?token=${encodeURIComponent(token)}` +
+        `&key=${encodeURIComponent(key)}` +
+        `&value=${encodeURIComponent(value)}`
     let r = await fetch(url)
     let body = await r.json()
     return { status: r.status, body }
@@ -160,7 +160,7 @@ describe('getSsoUserInfor API E2E — token 權限驗證', function() {
     this.timeout(60000)
 
     beforeEach(async function() {
-        this.timeout(60000)
+        this.timeout(180000)
         await startServersOnce()
         await deleteTestUsersAndTokens()
         await insertTestUsersAndTokens()

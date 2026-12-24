@@ -317,6 +317,53 @@ describe('WWebSso 建構 - serverPort 與十個數值鍵之嚴格檢測(K3 例�
 })
 
 
+//資料通道單次請求本體上限(R-OPT-01, ADR-114): 通訊層對無效值靜默改用其自己之預設, 故於入口先擋; 上限之實際效果見 api-sizemsg
+describe('WWebSso 建構 - sizeMsg 之嚴格檢測(K3 例外)', function() {
+    this.timeout(60000)
+
+    let MSG_SIZE = 'invalid opt.sizeMsg: must be a positive integer'
+
+    after(async function() {
+        this.timeout(20000)
+        for (let k = 0; k < 2; k++) {
+            await new Promise((resolve) => setTimeout(resolve, 1000))
+            fs.rmSync(DIR, { recursive: true, force: true })
+        }
+        assert.ok(!fs.existsSync(DIR), `${DIR} 已清除`)
+    })
+
+    let invalid = [
+        ['0', 0], ['-1', -1], ['1.5', 1.5], ['NaN', NaN], ['Infinity', Infinity], ['-Infinity', -Infinity], ['2**53', 2 ** 53], ['BigInt', 1024n],
+        ['\'20971520\'', '20971520'], ['\'20mb\'', '20mb'], ['空字串', ''], ['true', true], ['false', false], ['[]', []], ['[1024]', [1024]], ['{}', {}], ['函數', () => 1024],
+    ]
+    for (let [label, v] of invalid) {
+        it(`SZ-I sizeMsg=${label}: 拋 ${MSG_SIZE}`, function() {
+            assert.strictEqual(run({ sizeMsg: v }).message, MSG_SIZE)
+        })
+    }
+
+    for (let [label, v] of [['1', 1], ['20971520', 20971520], ['Number.MAX_SAFE_INTEGER', Number.MAX_SAFE_INTEGER], ['undefined', undefined], ['null', null]]) {
+        it(`SZ-V sizeMsg=${label}: 越過檢測(走到 WServOrm 建構)`, function() {
+            assert.strictEqual(run({ sizeMsg: v }).message, REACHED)
+        })
+    }
+
+    it('SZ-N 無效而拋錯時不建立 log 夾(檢測先於任何資源之建立)', function() {
+        let fd = `${DIR}/logs-size`
+        fs.rmSync(fd, { recursive: true, force: true })
+        assert.strictEqual(runRaw({ logFd: fd, sizeMsg: 0 }).message, MSG_SIZE)
+        assert.ok(!fs.existsSync(fd))
+    })
+
+    it('SZ-D 程式讀取之預設值與 JSDoc 皆為 20 MB', function() {
+        let src = fs.readFileSync('./server/WWebSso.mjs', 'utf8')
+        assert.deepStrictEqual([...src.matchAll(/rd\.strict\('sizeMsg', ([^,]+),/g)].map((m) => m[1]), ['20 * 1024 * 1024'])
+        assert.deepStrictEqual([...src.matchAll(/@param \{Integer\} \[optExt\.sizeMsg=([^\]]+)\]/g)].map((m) => Number(m[1])), [20 * 1024 * 1024])
+    })
+
+})
+
+
 //預設值(未給時採用)只流向下游內部參數(procCore、procProtect), 建構階段無對外觀察點, 行為測試觀察不到;
 //以原始碼逐鍵比對補上: 程式讀取處之預設值、JSDoc 載明之預設值、本檔決策表三者須一致(限流與有效期為安全預設, 不得悄悄改動)
 describe('WWebSso 原始碼 - serverPort 與十個數值鍵之預設值(程式、JSDoc、決策表一致)', function() {

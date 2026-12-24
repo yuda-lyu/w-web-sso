@@ -43,7 +43,7 @@
 
 ### R-LOG-01: console 診斷不輸出資料值——只印鍵名、型別、固定詞彙與錯誤摘要(2026-10-31, ADR-101; 取代 R-SEC-01 規則 1、2 中 console 之處置與 R-QKEY-01 規則 4 之 console 部分)
 
-- **依據**: 跨套件規格 `C:\opensrcOper\dspec\診斷輸出與遮罩.md` D2「預設不輸出資料值」(使用者 2026-10-29 裁示)、`輸入參數之檢測機制.md` §6 V20「訊息與 throw / reject 前之 console 皆不含輸入值」; 主控 2026-10-31 裁定(第 191 項): console 診斷只印**鍵名、型別或固定詞彙**, 不印使用者物件、請求本體、傳入參數值、資料表與後端之回傳值; 四套件(sso / perm / api / task)寫法一致.
+- **依據**: 跨套件規格 〈診斷輸出與遮罩〉 D2「預設不輸出資料值」(使用者 2026-10-29 裁示)、`輸入參數之檢測機制.md` §6 V20「訊息與 throw / reject 前之 console 皆不含輸入值」; 主控 2026-10-31 裁定(第 191 項): console 診斷只印**鍵名、型別或固定詞彙**, 不印使用者物件、請求本體、傳入參數值、資料表與後端之回傳值; 四套件(sso / perm / api / task)寫法一致.
 - **規則**(適用 `server/` 與 `srv.mjs` 之全部 console 呼叫, 及引用方後端執行之 `src/` 模組):
   1. console 之引數只能是五類: ①固定詞彙(程式內字面字串); ②鍵名——欄位名經 `logKey(key, 名單)`(`server/srLog.mjs`), 名單為本套件資料表欄位名單(users 查詢鍵 `keysUserQuery`、`ds.tokens.keys`、`ds.ips.keys`), 名單外或非字串只給形狀摘要(`getDiagShape`); ③形狀摘要——值經 wsemi `getDiagShape(v)`(`'(string)'`、`'(array, length=N)'`、`'(keys: a,b)'` 等, 只給型別、筆數或鍵名, 不印值), 不論長短、是否識別欄、是否曾遮罩(〔🔁 2026-11-23 第 603 項, ADR-109: 原自寫之 `logType` 〔`(typeof x)`〕已刪, 一律 wsemi; 本套件不得另寫等價實作, 由 CNL-H02 守護〕); ④錯誤摘要——`diag.brief(err)`(`procCore`、`WWebSso`)或 wsemi `getDiagBriefErr(err)`(`procProtect`、`srv.mjs`), 即 `{ errType, errCode }`, **不自寫**; ⑤程式自產之值(伺服器時鐘、計數、由已驗證之正整數埠推導之預設網址).
   2. 其餘值一律不印: 使用者物件與其欄位(含識別欄 id / account / email / name)、請求本體與查詢值、來源 IP、權杖列欄位(`timeEnd` 等)、建構參數與設定值(含路徑)、語系值與語系字典、後端 / 驅動 / SMTP 錯誤原文(**遮罩只遮憑證, 不遮主鍵、信箱、列內容**, 故經 `diag.err` 之錯誤仍不得印)、框架 `error` 事件之內容.
@@ -55,7 +55,7 @@
   - Grep `console\.(log|warn|error|info|debug)\(` 於 `server/`、`srv.mjs`、`g_initialData.mjs`、`g_initialTestData.mjs` 並去註解(測試內以 `SITE-CNL` 之 `consoleCalls` 求得) → 63 + 1 + 4 站(`procCore` 48、`procProtect` 5、`WWebSso` 10、`srv.mjs` 1、`g_initialData` 2、`g_initialTestData` 2; `SITE-CNL-002` 鎖定); 每站之每個引數屬上列五類(`SITE-CNL-001`).
   - Grep `console\.(log|warn|error|info|debug)\([^)]*\b(err|errTemp|errMasked|user|row|payload|body|res|input)\)` 於 `server/` → 0(`SITE-CNL-003`; `SITE-DG-008` 鎖定零處).
   - `src/` 去除僅瀏覽器執行之 `baselineOf.mjs`、`plugins/mUI.mjs` 後恰一站: `fetchSsoMsg.mjs` 之 `logFail`, 其明細不含 `url`(`SITE-CNL-004`).
-- **站點全集與判定(2026-10-31; 修前活碼 125 站, 逐站表見報告 `C:\opensrcOper\dnow\20261031023204\agent-out\sso-修正報告.md`)**:
+- **站點全集與判定(2026-10-31; 修前活碼 125 站, 逐站表見該輪〔20261031 sso〕修正報告)**:
 
   | 範圍 | 站數 | 輸出資料值而已改 | 不輸出資料值(不改) | 不改而列待裁示 |
   |---|---|---|---|---|
@@ -98,7 +98,7 @@
   7. **格式與統計**: 每筆仍為單行 JSON(pino); 統計(`staLogsCore`)只讀 `event`、`time`、`userId`、`ip` 四欄, 這四欄之寫法不得改變意義; 新舊格式混放之統計須正確(`LOG-D6-07`).
   8. **README** 須載明: log 含帳號與 IP、預設保留(`hr` 365×24 檔、`day` 365 檔; 隨附 `settings.json` 已明填 `logNumKeep: 8760`, 改 `logInterval` 為 `day` 須同步調整)、以 `logNumKeep`／`logInterval` 調整、保存期限屬部署方責任、已知限制(密碼誤打進帳號欄者原樣寫入).
 - **盤點指令**(可重跑; 以規則為軸):
-  - `node node_modules/mocha/bin/mocha.js test/unit-srLogArgsGuard.test.mjs --no-parallel`: AST 掃描(`test/tools/srLogArgsScan.mjs`, 專案直接相依之 eslint `Linter`)`server/` 全部站點——**95 站**(`WWebSso` 49、`procCore` 34、`procProtect` 8、`procStaInfor` 3、`staLogsCore` 1; `SG-002` 釘住站點數), 引數不含 `getErrorMessage()`、`.message`、識別字 `email`／`name`／`password`／`token`、原始錯誤變數; 呼叫分**摘要類**(`getDiagBriefErr`、`getDiagShape`、`logKey`、`logMsgKey`、`logResKey`、`maskDiagToken`、`maskKv`: 輸出已為摘要, 引數不檢)與**處置類**(`logText`、`maskDiagText`、`maskDiagCtrl`、`maskDiagHttpUrl`: 輸出仍含原文, 引數仍檢; 兩份名單由 `SG-001` 釘住); **具名例外 1 項**: `staLogsCore` 之 `name: f.name`(本機 log 檔名, 非請求來源). `SG-003` 對真實錨點植入違規須各多回報一項; `SG-004` 掃別名與非呼叫式取用(`isfun(srLog.warn)` 之型別檢查不算); `SG-005` 逐站點之鍵清單(詞彙表、禁用鍵、敏感事件之精確鍵集、展開與變數引數站點數依檔釘住, 植入違規轉紅).
+  - `node node_modules/mocha/bin/mocha.js test/unit-srLogArgsGuard.test.mjs --no-parallel`: AST 掃描(`test/tools/srLogArgsScan.mjs`, 專案直接相依之 eslint `Linter`)`server/` 全部站點——**89 站**(2026-12-23 起; `WWebSso` 40、`routeWrap` 2、`procCore` 34、`procProtect` 9、`procStaInfor` 3、`staLogsCore` 1; 原 95 站, 九條路由各自之錯誤紀錄收斂至 `routeWrap`; `SG-002` 釘住站點數), 引數不含 `getErrorMessage()`、`.message`、識別字 `email`／`name`／`password`／`token`、原始錯誤變數; 呼叫分**摘要類**(`getDiagBriefErr`、`getDiagShape`、`logKey`、`logMsgKey`、`logResKey`、`maskDiagToken`、`maskKv`: 輸出已為摘要, 引數不檢)與**處置類**(`logText`、`maskDiagText`、`maskDiagCtrl`、`maskDiagHttpUrl`: 輸出仍含原文, 引數仍檢; 兩份名單由 `SG-001` 釘住); **具名例外 1 項**: `staLogsCore` 之 `name: f.name`(本機 log 檔名, 非請求來源). `SG-003` 對真實錨點植入違規須各多回報一項; `SG-004` 掃別名與非呼叫式取用(`isfun(srLog.warn)` 之型別檢查不算); `SG-005` 逐站點之鍵清單(詞彙表、禁用鍵、敏感事件之精確鍵集、展開與變數引數站點數依檔釘住, 植入違規轉紅).
   - 退場名稱歸零: Grep `\b(safeText|maskToken|capText|maskUrl|LOG_TEXT_MAX)\b` 於 `server/`、`src/`、`test/`、`toolg/`、根目錄 `*.mjs` → 0; `src/maskUrl.mjs` 不存在(`MASK-007`). 歷史說明性文件(`spec/設計要點與取捨.md` 舊 ADR 原文、`sgud/exp/`、`spec/evidence/`)內之舊名不計.
   - 共用函數之站點數(2026-12-15; Grep `name\(` 於 `server/`): `maskDiagToken(` 43(`WWebSso` 28、`procCore` 12、`procProtect` 2、`srLog` 1); `maskDiagHttpUrl(` 2(`verifyConn`); `maskKv(` 4(`WWebSso` 兩入口之 `valueLog`、`procCore._getGenUserByKV` 兩處 debug).
   - 逐站逐鍵判定表: 以 AST 抽出站點(`parse` 見 `test/tools/srLogArgsScan.mjs`)後逐鍵歸類(本輪 102 列 = 95 站 + 7 啟動訊息之 `logBoot` 呼叫; 另 `logBoot` 之 wrapper 與 `orm-diag` 轉寫各 1), 本輪之表見主控報告; 新增站點時先歸類再寫入, 並更新 `SG-002` 之站點數.
@@ -165,14 +165,14 @@
   - Grep `checkUserBasic` 於 `server/` → 0 命中(不得回用於即時判準).
   - Grep `classifyLegacyAppToken|isLegacyAppToken|migrateLegacyAppTokens` 於 `server/ src/` → 判準單一定義於 `src/appUsage.mjs`; 使用處僅 `procCore.loadActor`(授權即時判定)、`procCore.getTokensList`(清單回傳即時判定之用途)、`procCore.migrateLegacyAppTokens`(定案)、`WWebSso`(啟動呼叫一次); `src/components/` 與 `src/*.vue` 內 **0 命中**(前端不得自行推算, 見第 11 點); Grep `Date\.parse` 於 `src/appUsage.mjs` → 僅判準內之時刻比較一處.
   - Grep `getAppUsage\(` 於 `server/` → 授權判定(`loadActor`)先經 `isLegacyAppToken` 分流; 其餘(`_checkToken` log 身分、`procStaInfor` 命名 / 已到期)只用於顯示與統計.
-  - Grep `kpfun`／`path: '/api/` 於 `server/WWebSso.mjs` → 受 token 入口全集 27 個(= `test/api-accessmatrix.test.mjs` 之 `entries`; 新增入口須同時補 entries).
+  - Grep `kpfun-` 於 `server/WWebSso.mjs` → 28 行(25 個資料通道函數之事件名, 登入另有 2 行, `kpfun-error` 1 行; 公開之 `getWebInfor` 不記事件故不在內); Grep `route\('` 於同檔 → 7 行(7 條 HTTP 路由; 兩條維運路由由 `routeClean` 產生). 此二者只供定位; 受 token 入口全集(27 個)以 `test/api-accessmatrix.test.mjs` 之 `entries` 為準, 其完整性由 MX01 / MX02 對執行中後端核對(R-ACCESS-01; 新增入口須同時補 entries).
 - **站點全集(2026-10-24)**: token 入口 27 個 × 呼叫者 7 類 = 189 格, 另失效 token 子類(未知字串、已逾期登入 token; sso-run02 增已失效之舊應用系統金鑰〔retired, perms 全開〕)27 × 3 = 81 格(原 54); 公開入口(1.2 前段)與註冊開關格見 `api-accessmatrix` 尾端統計行. 刻意未測: `[sys:getTableTags]`、`[sys:polling]`(2026-10-25 起由 `api-sysfuncs` 逐格驗證, 見 R-SYS-01)、通訊路由 ulctr / slc / dwgfn / dwgf / dw(未註冊監聽)、`/api/cleanKp*`(固定權杖 + 本機白名單, 不屬 token 呼叫者)、UI 頁面格(由 e2e 覆蓋).
 - **測試**: `api-accessmatrix`(入口 × 呼叫者全矩陣 + 失效 token 子類 + 公開入口 + 註冊關閉)、`api-apptoken-usage`(ST 狀態即時失效 / 恢復 × 4 種身分、舊格式驗證時間、不看 timeEnd; REV 撤銷範圍; S-2、S-5; SELF 自我保護與 `app:` 前綴; LIST 清單存檔規則; MINT 鑄造驗證、雙擊、同鎖; LEGACY 升級前可用之舊列相容; SESSION 不變)、`unit-appUsage`(AU-01~23)、**`unit-appUpgrade`(UP-01~19: 判準、定案與資料、升級前後可用性 = 升級前舊碼之判定、冪等、時間流逝、表鎖、失敗不放寬、未定案即時判定、已失效列各入口、後台處置、與鑄造共存、統計)、`api-apptoken-upgrade`(UPG-01~06: 真後端重啟之定案、可用性 HTTP + kpfun、後台清單、重啟冪等、清單處置)**、`unit-tablock`(S11 / S11b / S11c)、`unit-saveBaseline` / `unit-ormWriteFail` / `unit-writeContract` 之改寫、`e2e-tokens`(E2E-008~010 + 既有案例之改寫)、`e2e-register` E2E-017(S-6 前端).
-- **驗證結果(2026-10-24 sso-run01; 全文見 `C:\opensrcOper\dnow\20261024130755\agent-out\sso-run01-修正報告.md`)**:
+- **驗證結果(2026-10-24 sso-run01; 全文見該輪〔20261024 sso-run01〕修正報告)**:
   - **修前紅**(以 `tmp/sso-run01/swap.mjs` 暫時換入 HEAD 版 `server/procCore.mjs`、`procLang.mjs`、`procStaInfor.mjs`、`WWebSso.mjs`, 跑完回驗 sha256 還原): `unit-appUsage` + `unit-tablock` 25 過 / **18 敗**; `api-accessmatrix` 33 過 / **28 敗**; `api-apptoken-usage` 3 過 / **36 敗**(失敗皆為斷言差異: 封鎖 / 到期 / 未驗證者之 token 全數仍可用、`fapi.createAppToken not found`、`isApp` 升級照常成功等, 非環境錯誤). 修後: unit 全 389 過、api 全 262 過、`e2e-tokens` 18 / 18.
   - **變異驗證**(單點變異, 還原後 sha256 相符): M1 使用者用途不判所綁使用者當前狀態(`isActorLive` 對 `appUser` 恆真)→ `unit-appUsage` AU-11 敗、`api-apptoken-usage` ST 6 格敗(封鎖 / 到期 / 未驗證 × AU-U / AU-A; 停用格因取使用者時即過濾 `isActive` 而另有一道防線, 未被單獨抓到屬預期); M2 撤銷範圍含系統服務用途(`return includeAppUser`)→ AU-16 敗、api REV 3 案敗; M3 `refreshToken` 不拒應用系統金鑰 → AU-14 敗、`api-accessmatrix` MX[HTTP / kpfun refreshToken] 敗(使用者用途得 `invalid timeEnd` 而非 `tokenAppNoRefresh`); M4 S-6 前端: **單拿掉一處不被抓到**(`showResendVerify = vo.allowUserRegistration` 與模板 `allowUserRegistration &&` 為互為備援之兩道, 單變異 E2E-017 仍綠, 屬刻意備援), 兩處同時還原為 HEAD 版 `PageLogin.vue` → `e2e-register` E2E-017 eng + cht 皆敗(語意斷言「註冊關閉時不應顯示重寄驗證信連結, 實際 1 個」).
   - **外審**: sol 15 條逐條核對(13 屬實 / 部分屬實並處置、1 誤報、1 既存缺口待裁示), 見報告〈五〉; nemotron、beam 額度用盡未審.
-  - **sso-run02(第 11 點; 全文見 `C:\opensrcOper\dnow\20261024130755\agent-out\sso-run02-修正報告.md`)**:
+  - **sso-run02(第 11 點; 全文見該輪〔20261024 sso-run02〕修正報告)**:
     - **修前紅**(`tmp/sso-run02/mutate.mjs` 之 `head` 模式暫時換入 HEAD 版 `procCore` / `WWebSso` / `procStaInfor` / `procLang` / `appUsage` / `LayoutContentTokens.vue`, 跑完 sha256 回驗還原): `api-apptoken-upgrade` 0 過 / **6 敗**(UPG-02 `l-past(逾期) true !== false`、UPG-03 `l-past: 統計 true !== false` 為實質缺陷——升級前已逾期之金鑰升級後可用; 其餘因啟動時未定案而逾時); `unit-appUpgrade` 於 HEAD 載入即失敗(`classifyLegacyAppToken` 不存在).
     - **變異驗證**(單點變異, 還原後 sha256 相符): m1 判準不判退役(逾期者一律 `system`, 即「拿掉已逾期舊列維持失效」)→ `unit-appUpgrade` / `unit-appUsage` 13 敗(UP-01、UP-10~15…); m2 遷移不寫入 → 9 敗; m3 拿掉讀取時即時判定 → UP-14 / 15 / 15b / 15c 4 敗; m4 已失效列視為可用 → 10 敗; m5 只標已失效、不持久標記未逾期者 → 7 敗(UP-10、UP-12、UP-13…); m6 遷移不取 `tokens` 表鎖 → UP-14 敗; m7 統計不計已失效 → UP-19 敗; m8 `WWebSso` 不呼叫遷移(接線)→ `api-apptoken-upgrade` 6 / 6 敗; m9 後台到期欄對已失效列顯示「不設期限」→ `e2e-tokens` E2E-011 eng + cht 敗.
 
@@ -194,7 +194,7 @@
   - 真瀏覽器擷取(暫存腳本, 作法見 `experience.md`「系統函數逐一確認」): 預載攔截 `chromium.launch`, 解碼 `/api/main` 請求本體(XHR 二進位本體 `postDataBuffer()` 為 null, 改於頁面端攔截 `XMLHttpRequest.send`), 彙整情境 × 函數 × `__sysToken__` 狀態 × 回應; 情境: 登入頁冷載入、申請帳號畫面、登入失敗、未驗證使用者之重寄驗證信畫面、驗證信結果頁(HTTP)、系統管理者登入後後台各頁.
 - **站點全集(2026-10-25)**: 系統函數 3 個——`[sys:polling]` 公開(必需; 恆空)、`[sys:getFuncList]` 公開(必需; 僅名稱)、`[sys:getTableTags]` 拒絕(不需要; 無同步表); 通訊路由 `ulctr`/`slc`/`dwgfn`/`dwgf`/`dw` 未註冊監聽(前端不呼叫, 呼叫即拒). 前端擷取所見之其餘請求皆為 kpfun(`getWebInfor`、`loginByAccountAndPassword`、`checkToken`、`getUserByToken`、`getUsersList`、`getTokensList`、`getIpsList`、`getSta*`、`changeUserPassword` 等), 不屬本條.
 - **測試**: `api-sysfuncs`(SF-01 `[sys:getFuncList]` × 7 類 + 未知 / 已逾期 token、SF-02 `[sys:polling]` × 同呼叫者 × 新 / 舊協定 + 同一 clientId 之 token 序列 + 非法 clientId、SF-03 `[sys:getTableTags]` × 同呼叫者恆拒、SF-04 token 值形態與封裝鍵缺漏〔公開 / 非公開皆然〕、SF-05 真 `WServHapiClient` 一開始即帶系統管理者 token 開機、SF-06 真用戶端貼近 `src/main.js`〔先空後帶 token〕)、`unit-sysfuncs-premise`(SP-01~05)、各 `e2e-*` 之登入流程(輪詢被拒則前端停在連線中, 全部轉紅)、`api-accessmatrix` 公開入口 MX-PUB-02.
-- **驗證結果(2026-10-25 sso-run01; 全文見 `C:\opensrcOper\dnow\20261025111555\agent-out\sso-run01-修正報告.md`; 證據 `spec/evidence/2026-10-25-sysfuncs/`)**:
+- **驗證結果(2026-10-25 sso-run01; 全文見該輪〔20261025 sso-run01〕修正報告; 證據 `spec/evidence/2026-10-25-sysfuncs/`)**:
   - **修前紅**: M1(註解掉 `sysFuncsPublic` = 框架預設 = 修前行為): `api-sysfuncs` 2 過 / 4 敗(SF-03 無 token 格收到 `success`〔`{ mode: 'syncKpTable', data: {} }`〕).
   - **變異**(暫改一處 → 跑測試 → 立即還原; 還原後 sha256 相符): M1 預設 / M4 明列三者 / M6 `null` ⇒ SF-03、04、05、06 紅; M2 只列 getFuncList ⇒ SF-02、05、06 紅; M3 只列 polling ⇒ SF-01、05、06 紅; M5 `[]` ⇒ SF-01、02、05、06 紅; U1 `broadcast(` 呼叫 ⇒ SP-01; U2 `tableNamesSync` 非空 ⇒ SP-02; U3 / U4 `getUserIdByToken` 回非空 / 拋錯 ⇒ SP-03; U5 明列三者(靜態)⇒ SP-04.
   - **真瀏覽器實驗**: E1 只列 getFuncList ⇒ 前端停在「Connecting...」; E3 只列 polling ⇒ 同; E2 / 最終 ⇒ 登入頁、申請帳號、登入失敗、重寄畫面、後台各頁照常, 0 筆主控台錯誤; 真舊版框架用戶端(1.1.7 / 1.1.15 / 1.1.10)對最終後端開機正常.
@@ -204,7 +204,7 @@
 ### R-IP-01: 來源 IP 之取值——`X-Forwarded-For` 最左段須為合法 IP 才採用, 否則退回連線位址並限流記 warn; 合法 IP 原樣不改寫(2026-10-20, 主控第 93 項; 使用者裁示: SSO 不做防偽造)
 
 - **規則**:
-  1. 單一擁有者 `server/procProtect.mjs` 之 `getIpByHeaders(req)`(全套件唯一取「來源 IP」之處; `WWebSso` 之 `verifyConn` 呼叫): 取 `x-forwarded-for` 之**第一個非空段**(以 `,` 分段、各段 `trim` 後略過空段〔沿用 wsemi `sep`, 修改前即如此〕, 即最左).
+  1. 單一擁有者 `server/procProtect.mjs` 之 `getIpByHeaders(req)`(全套件唯一取「來源 IP」之處; `WWebSso` 之 `verifyConn` 與 HTTP 路由之 `routeWrap` 呼叫): 取 `x-forwarded-for` 之**第一個非空段**(以 `,` 分段、各段 `trim` 後略過空段〔沿用 wsemi `sep`, 修改前即如此〕, 即最左).
      - 無值(無標頭、空值、空白、僅逗號)→ 靜默退回連線位址, 不記 warn.
      - 該段非空 → 以 `net.isIP`(回 4 或 6)驗證, 且長度不得超過 `FORWARDED_IP_MAX_LEN`(64; IPv6 文字最長 45 字元, 外加 zone 識別碼——`net.isIP` 對 zone 識別碼長度無上限, 2026-10-20 實測 `::1%` 加 15000 字元仍回 6, 單獨依 isIP 會放行萬字元「IP」). 通過 → **原字串採用、不改寫**(不剝 `::ffff:`、不改大小寫 / 壓縮、不去 zone; 否則 `ips` 表既有列——封鎖查詢 `getIpByKV('ip', ip)` 為精確字串比對——不再命中而回未封鎖). 不通過(`length`、`constructor`、`<img src=x>`、`unknown`、超長字串等)→ 不採用, 退回連線位址並記 warn. 只驗被選中的那一段, 後段不影響(首段合法則後段為任何內容皆採首段、不記 warn; 首段非 IP 不改取後段).
      - **去 port(唯一之正規化; run02 裁示 1, 2026-10-20)**: 首段本身不是合法 IP 時, 若為 `IPv4:port`(`d.d.d.d:port`)或括號形式 `[IPv6]:port`, 取其 IP 部分(部分雲端閘道 / 反代於標頭帶來源 port; 不去 port 而退回連線位址, 多層反代下全部使用者會被視為同一閘道位址, 頻率限制與自動封鎖將誤封所有人). 判準: port 為 1~5 位十進位數字且 ≤ 65535; 去後之 IP 須 `isIP` 為 4(IPv4 形式)/ 6(括號形式)且長度 ≤ 64; 去後之 IP 仍**原樣**(不改大小寫、不剝 `::ffff:`、不去 zone). 去後仍非 IP(`256.1.1.1:80`、`[::g]:80`、`1.2.3.4:abc`、`1.2.3.4:65536`、`1.2.3.4:`、`1.2.3.4:80:90`)或非此兩種形式(`[::1]` 無 port、`[1.2.3.4]:80` 括號 IPv4)→ 才退回連線位址並記 warn(`len` / `preview` 為整段原值). 裸 IPv6 本身即合法(`2001:db8::1:80` 為合法 IPv6, 不視為帶 port, 原樣採用). port `0` 與前導零(`:0`、`:00080`)採納(輸出只取 IP, port 值不影響結果); 括號 IPv4(`[1.2.3.4]:80`)與 IPv4-mapped 帶 port 之裸形式(`::ffff:203.0.113.9:5678`)不屬兩種形式而退回連線位址(外審 agy-opus F-A1 提出、依裁示僅此兩種形式去 port, 不採); 裸 IPv6 帶 zone 者(`fe80::1%eth0:80`)`isIP` 為 6, 依「合法 IP 原樣」採用(不與括號形式對稱, 外審 agy-opus F-A2; zone 識別碼僅見於連結本地位址, 不採). **升級影響(外審 minimax MM-A-01)**: `ips` 表中修前版本以帶 port 之原字串登錄之列(如 `203.0.113.9:8080`, 含其封鎖列)不再被命中——新請求以去 port 後之 `203.0.113.9` 判定並由偵測計時器另登新列; 不遷移(各 port 為短暫連接埠, 列本身即屬登錄雜訊), README Upgrade Notes 載明, 建議管理端檢視並清除. 實作單一擁有者 `procProtect.mjs` 之 `pickForwardedIp(raw)`(回合法 IP 或空字串), `getIpByHeaders` 只呼叫它.
@@ -224,6 +224,24 @@
 - **修前紅(2026-10-20, 定稿測試對 HEAD `4480264` 之 `server/procProtect.mjs` + `server/srLog.mjs`; 腳本 `tmp/ledger/head-red.mjs`, 暫存區可能已清, 依此重建)**: unit 新兩檔 24 案中 21 案失敗(對照案 IP-U-001、IP-U-003、SITE-IP-001 原即通過); api 層 `api-sourceip` + `api-iterclient` 11 案中 6 案失敗(經真後端: IP-A-001 `ips` 表出現 `"length"`、IP-A-004 被刪之列復活、IP-A-005 非 IP 標頭未計入連線位址故不封鎖、IT-A-001 `length` 鍵計 6 而非 3、IT-A-003a / b 標頭值成為統計鍵), IP-A-002 / 003 與 IT-A-002 / 003c / d 為對照案原即通過.
 - **變異驗證(2026-10-20, 每項植入後還原並以 sha1 核對相同; 腳本 `tmp/ledger/mutate.mjs`、清單 `mutations-sso.mjs`, 暫存區可能已清, 依此重建〔副本已存於主控 `dnow/20261020151326/agent-out/run01-evidence/`〕; 23 項全數轉紅, 含 M16 / M17 計時器只處理第一鍵 → CNT-001 / 002 / 003 / 005 / 006)**: M1 移除格式驗證 → `unit-sourceIp` + IP-A-001 / IP-A-005; M1b 移除 zone 長度上限 → IP-U-002; M1c 上限邊界 `>` 改 `>=` → IP-U-001(64 字元合法); M2a 合法字串轉小寫 → IP-U-001 / SITE-IP-002 + IP-A-002; M2b 剝除 `::ffff:` → 同; M3 不記 warn → IP-U-002 / 004 / 006 + IP-A-001; M4 warn 不限流 → IP-U-006; M5 時鐘回撥不處理 → IP-U-006b; M6 改取最右段(違反裁示)→ IP-U-004; M7 吞錯改回外拋 → IP-U-008; M7b 不承接 reject → IP-U-008; M7c preview 不置換控制字元 → IP-U-009. 計數容器相關見 R-CNT-01. 白名單(查詢欄位名)未採, 無變異.
 - **外審(2026-10-20; sol `gpt-6.1-sol` max + minimax `minimax-m3.1-flash-free` xhigh)採納項**: `srLog.warn` 失敗不得中斷取 IP(規則 3)、時鐘回撥(規則 3)、preview 控制字元(規則 3)、長度邊界 63 / 64 / 65 與 `getIpByHeaders` 邊界輸入之測試、IP-A-001 改為以 1000 字元者打頭並依實際經過時間計 warn 上限、IP-A-004 窗口放大為 6 秒、IP-A-005(封鎖與合併計數之 HTTP 案)、`SITE-IP-002` 改取完整函式本體、`withFakeClock` 禁巢狀. 不採: 重複標頭陣列形態不記 warn(真 Node 以 `, ` 合併為字串, 陣列僅見手製請求物件)、取最右 / trustProxy(使用者裁示).
+
+### R-IPBLOCK-01: 來源 IP 之封鎖檢查只有一個擁有者 `procProtect.getBlockedByConnIp`, 資料通道與 HTTP 路由皆呼叫它; `ipsTrusted` 列入者不計次、不封鎖、不檢查(2026-12-23 ss1529, ADR-113)
+
+- **規則**:
+  1. `verifyConn` 與 `routeWrap` 皆以 `getIpByHeaders(req)` 取 IP、以 `getBlockedByConnIp(ip)` 判定; 不得另寫判定. 取不到 IP 或查詢失敗者一律拒絕(fail closed). 兩處收到之 `req` 為同一種 hapi 請求物件, 故位於反向代理之後時所得相同.
+  2. HTTP 路由於封鎖中回語系鍵 `ipBlocked`, 不查權杖; 資料通道維持連線層拒絕.
+  3. IP 次數上限只計資料通道(`callApiByIp` 只由 `verifyConn` 呼叫), 不套到 HTTP 路由; 理由見 R-ROUTE-01 規則 3.
+  4. `opt.ipsTrusted`: IPv4／IPv6 位址陣列, 預設 `[]`; 給了而非陣列、或任一項不是合法 IP 者啟動拋錯(K3 例外, `rd.strict`), 不略過該項. 不收 CIDR、主機名稱、帶 port 者. 以 `net.BlockList` 比對位址(`192.0.2.5` 與 `::ffff:192.0.2.5`、IPv6 縮寫與大小寫視為同一), 只影響本判定, 取得與登錄之 IP 仍不改寫(R-IP-01).
+  5. 信任邊界同 R-IP-01 規則 4(最外層代理須覆寫 `X-Forwarded-For`): `ipsTrusted` 比對者亦為該來源 IP.
+  6. 無法判定而拒絕者須留紀錄: `srLog.error`, event `fun-getBlockedByConnIp`, `key` 為 `invalidIp`／`invalidTimeBlocked`／`readFailed`, 依原因各 10 秒至多 1 筆並帶 `suppressed`; 不記錯誤原文. 記錄失敗不影響判定.
+  7. 兩條維運路由只清空行程內之計數, 不解除既有封鎖(`timeBlocked`); 解除誤封之步驟見〈流程_自動封鎖機制〉C2.
+- **盤點指令**: `git grep -n -E "getBlockedByIp\(|getBlockedByConnIp\(|callApiByIp\(" -- server` → `getBlockedByIp` 之呼叫只在 `getBlockedByConnIp` 內; `getBlockedByConnIp` 之呼叫只在 `verifyConn` 與 `routeWrap`; `callApiByIp` 之呼叫只在 `verifyConn`.
+- **測試**: `test/api-routeguard.test.mjs`(RG-02 路由 9 條 × 未封鎖／已封鎖／`ipsTrusted` 三態、RG-03 兩條路徑所得 IP 相同、RG-04 路由不計 IP 次數與受信任者不被自動封鎖)、`test/unit-ipsTrusted.test.mjs`(IT-O-001～002 啟動檢測、IT-P-001～005 判定與計次、IT-P-006～008 無法判定者之紀錄、限流與記錄失敗).
+
+### R-ACCESS-01: 存取矩陣與路由矩陣須涵蓋實際註冊之全部入口, 漏列即測試失敗(2026-12-23 ss1529)
+
+- **規則**: `test/api-accessmatrix.test.mjs` 之清單與執行中後端之實際入口須完全相符(多列、漏列皆失敗): 函數取自 `[sys:getFuncList]` 之回應(MX01), 路由取自伺服器之路由表(MX02). `test/api-routeguard.test.mjs` 之路由 × 封鎖狀態矩陣亦以路由表核對(RG-01). 新增 kpfun 函數或 HTTP 路由者須同時補兩份清單.
+- **測試**: 即上列三案; 以獨立後端 `test/tools/srvChild.mjs` 執行, 不影響 11007.
 
 ### R-QKEY-01: 以使用端給定之欄位名查使用者, 欄位名須在白名單 `id / account / email / name`; 白名單外 reject 且不回顯; 查詢值之 log 一律遮罩(2026-10-20, 主控第 93 項 run02 裁示 2)
 

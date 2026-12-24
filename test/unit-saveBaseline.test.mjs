@@ -1,7 +1,7 @@
 //unit-saveBaseline.test.mjs — 後台清單整表存檔之寫入契約(多人同時編輯, 原則 10)
 //
 // 依據:
-//   - 規格 C:\opensrcOper\dspec\多人同時編輯之寫入契約.md §3~§8、§13(V1~V14); 上位原則 process_principle.md 第 10 條
+//   - 跨套件規格「多人同時編輯之寫入契約」 §3~§8、§13(V1~V14); 上位原則 process_principle.md 第 10 條
 //   - 規則帳本 sgud/rule/rulebook_concurrency.md R-CONC-01~05(tokens 採選項 P: app 列嚴格整表比對、session 列逐列寬鬆比對)
 // 真實 procCore / procProtect + 真實 w-serv-orm 表鎖與 procOrm + 替身資料表(test/tools/unitEnv.mjs); 系統管理者之「載入」走 p.getUsersList 等,
 // 基準以前端同一工具(src/baselineOf.mjs)自算, 與前端行為一致.
@@ -782,7 +782,7 @@ describe('系統直寫: 只改不增、稽核、與表鎖', function() {
 
     it('SB-S01 [X5-a] refreshToken 讀到 token 後該列被不經表鎖之寫入者刪除: 拒絕, 不新增殘缺列, 不回報續期成功', async function() {
         let env = mkEnvSso()
-        let restore = afterSelectDelete(env.tokens, 't-a1')
+        let restore = afterSelectDelete(env.tokens, 't-a1', 2) //第 1 次為鎖外之存在判定(R-SCAN-01), 第 2 次才是鎖內之讀取
         let err = await errOf(env.p.refreshToken('tk-a1'))
         restore()
         assert.strictEqual(err, 'can not update timeEnd for token')
@@ -793,7 +793,7 @@ describe('系統直寫: 只改不增、稽核、與表鎖', function() {
     it('SB-S02 [X5-b] verifyEmail / resendVerifyEmail / changePassword / adminResetPassword 讀到使用者後該列被刪除: 拒絕且不新增殘缺列', async function() {
         //nth: 第幾次回傳含該列之 select 之後刪除(changePassword 於鎖內讀取前, 另讀該使用者 4 次: 鎖外 checkToken、getActorByToken, 鎖內再驗之 checkToken、鎖內重新解析身分之 getActorByToken〔皆為使用者當前狀態判定, S-4〕, 第 5 次才是鎖內之讀取)
         let cases = [
-            ['verifyEmail', 'u-v', (env) => env.p.verifyEmail('tv-1'), 'verifyEmailFailed', 1],
+            ['verifyEmail', 'u-v', (env) => env.p.verifyEmail('tv-1'), 'verifyEmailFailed', 2], //第 1 次為鎖外之存在判定(R-SCAN-01), 第 2 次才是鎖內之讀取
             ['resendVerifyEmail', 'u-v', (env) => env.p.resendVerifyEmail('eng', 'vuser', 'vuser@example.com'), 'userRegistrationResendFailed', 1],
             ['changePassword', 'u-a', (env) => env.p.checkTokenAndChangePassword('tk-a1', 'eng', PW_INIT, 'New@5678'), 'userChangePasswordFail', 5],
             ['adminResetPassword', 'u-b', (env) => env.p.adminResetUserPassword('tk-admin', 'eng', 'u-b'), 'adminResetPasswordFailed', 1],
@@ -912,8 +912,8 @@ describe('系統直寫: 只改不增、稽核、與表鎖', function() {
         for (let how of ['升為應用系統金鑰', '換擁有者', '已被登出']) {
             let env = mkEnvSso()
             let { pp, timers } = mkProtect(env)
-            await pp.callApiByToken('tk-a1')
-            await pp.callApiByToken('tk-a1')
+            await pp.callApiByToken('t-a1')
+            await pp.callApiByToken('t-a1')
             let h = await holdLocks(env, ['tokens', 'users']) //鎖外判定 token 為使用者 token 與擁有者後, 卡在 [tokens, users] 鎖
             let tm = track(timers[1]())
             await sleep(60)
@@ -963,8 +963,8 @@ describe('系統直寫: 只改不增、稽核、與表鎖', function() {
     it('SB-S09 [X5、S16] 權杖呼叫超限之封鎖: 於表鎖內重讀使用者之後、寫入之前該列被不經表鎖之寫入者刪除 → 只改不增拒絕: 不新增殘缺列, 記封鎖失敗', async function() {
         let env = mkEnvSso()
         let { pp, timers } = mkProtect(env)
-        await pp.callApiByToken('tk-a1')
-        await pp.callApiByToken('tk-a1')
+        await pp.callApiByToken('t-a1')
+        await pp.callApiByToken('t-a1')
         let orig = env.users.select
         let armed = true
         env.users.select = async (...a) => {

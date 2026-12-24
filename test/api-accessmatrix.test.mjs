@@ -1,7 +1,7 @@
 //api-accessmatrix.test.mjs — 後端存取矩陣: 入口 × 呼叫者 (dspec w-web存取管控表.md 第一節 1.2, ADR-095)
 //
 // 依據:
-//   - C:\opensrcOper\dspec\w-web存取管控表.md 第一節 1.2「後端入口」之每一格(目標); 呼叫者 5 類: 無 token(無)、使用者 token 一般(U)、使用者 token 系統管理者(A)、
+//   - 跨套件規格「w-web 存取管控表」第一節 1.2「後端入口」之每一格(目標); 呼叫者 5 類: 無 token(無)、使用者 token 一般(U)、使用者 token 系統管理者(A)、
 //     應用系統 token・使用者用途(AU: 綁一般使用者 AU-U / 綁系統管理者 AU-A)、應用系統 token・系統服務用途(AS: 具所需 perm AS+ / 缺所需 perm AS-)
 //   - 使用者身分驗證原則.md 二之一: AU 能用之服務＝所綁使用者以自己之使用者 token 能用者(含改自己密碼), 不給期限不能續期; AS＝系統管理者之服務, 依 perms 收窄(ADR-069), 無「本人」之服務(不得改密碼)
 // 作法: 真後端(11007)。每格(入口 × 呼叫者)前重置 base seed 並重建本檔 fixture(logout 類入口會刪 token, 故不共用), 每格後驗副作用(通過者須已生效、拒絕者不得有任何寫入)。
@@ -9,6 +9,7 @@
 // 不在本檔(刻意不測, 見報告輸入空間統計): `[sys:getTableTags]`、`[sys:polling]`(2026-10-25 起由 api-sysfuncs.test.mjs 逐格驗證, ADR-096)、通訊路由 ulctr/slc/dwgfn/dwgf/dw(未註冊監聽, e2e/api 無從呼叫)、
 //   `/api/cleanKp*`(固定權杖＋本機白名單, 不屬 token 呼叫者; api-httpendpoints / e2e 輔助已覆蓋)、UI 頁面格(1.1, 由 e2e 覆蓋)。
 //   使用者狀態即時失效 / 恢復、鑄造驗證、清單存檔規則、舊列相容見 api-apptoken-usage.test.mjs。
+// 入口全集守門(MX01、MX02): 啟動一個獨立後端, 取其實際可呼叫之函數與實際掛載之 /api/* 路由, 與本檔所列之入口比對, 新增入口而未列於本檔即失敗。
 
 import assert from 'assert'
 import { woItems } from '../g_mOrm.mjs'
@@ -16,6 +17,7 @@ import ds from '../src/schema/index.mjs'
 import { startServersOnce, apiUrl, callFapi } from './tools/api-setup.mjs'
 import { resetToBaseSeed, deleteNonBaseSeed, restartBackend, genTempSettings } from './tools/e2e-setup.mjs'
 import { NEW_PW, PERMS_ALL, callers, insertFixtures, httpApi, getRowsForSave } from './tools/apiAccess.mjs'
+import { startSrvChild } from './tools/srvChildRun.mjs'
 
 
 let tally = { cells: 0, entries: 0, publicCells: 0 }
@@ -388,6 +390,50 @@ describe('後端存取矩陣 — 失效 token 子類: 未知字串 / 已逾期�
             assert.strictEqual(miss.length, 0, `不符 ${miss.length} 格:\n  ${miss.join('\n  ')}`)
         })
     }
+
+})
+
+
+describe('後端存取矩陣 — 入口全集守門: 實際之函數與路由皆須列於本檔 (R-ACCESS-01)', function() {
+    this.timeout(120000)
+
+    //listed: 本檔 entries 之某類入口名稱(key 去類別前綴與括號內之說明)
+    let listed = (prefix) => entries.filter((e) => e.key.startsWith(`${prefix} `)).map((e) => e.key.slice(prefix.length + 1).split('(')[0])
+
+    //公開入口(不帶 token 或 token 不影響; 由下方 MX-PUB、MX-REG 各案驗證)
+    let PUBLIC_FUNCS = ['getWebInfor', 'checkUserPassword', 'loginByAccountAndPassword', 'createUser', 'verifyEmail', 'resendVerifyEmail']
+    let PUBLIC_ROUTES = ['verifyEmail']
+
+    //維運路由(固定識別權杖＋連線位址白名單, 不屬 token 呼叫者; 由 api-routeguard、api-httpendpoints 驗證)
+    let OPS_ROUTES = ['cleanKpIpCallApi', 'cleanKpAccountLoginFailed']
+
+    //通訊框架自有之路由(由 verifyConn 把關)
+    let FRAMEWORK_ROUTES = ['main', 'ulctr', 'slc', 'dwgfn', 'dwgf', 'dw']
+
+    let uniq = (rs) => [...new Set(rs)].sort()
+    let srv = null
+
+    before(async function() {
+        srv = await startSrvChild({ name: 'api-accessmatrix', port: 11312 })
+    })
+
+    after(async function() {
+        if (srv !== null) {
+            await srv.stop()
+        }
+    })
+
+    it('MX01 資料通道函數全集: 伺服器之 [sys:getFuncList] 所列函數(扣除系統函數)恰為本檔所列', async function() {
+        let names = (await srv.getFuncs()).filter((n) => !n.startsWith('[sys:'))
+        assert.ok(names.length > 0, '前提: 取得函數清單')
+        assert.deepStrictEqual(uniq(names), uniq([...listed('kpfun'), ...PUBLIC_FUNCS]))
+    })
+
+    it('MX02 HTTP 路由全集: 伺服器實際掛載之 /api/* 路由(扣除通訊框架者)恰為本檔所列', function() {
+        let names = srv.routes.map((r) => r.path).filter((p) => p.startsWith('/api/')).map((p) => p.split('/')[2])
+        assert.ok(names.includes('main'), '前提: 路由表含資料通道')
+        assert.deepStrictEqual(uniq(names.filter((n) => !FRAMEWORK_ROUTES.includes(n))), uniq([...listed('HTTP'), ...PUBLIC_ROUTES, ...OPS_ROUTES]))
+    })
 
 })
 

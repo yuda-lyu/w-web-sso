@@ -61,6 +61,7 @@ describe('sso srLog 權杖遮罩 — referer / 陣列 token / 憑證欄查詢值
     let respFapi = null //kpfun 探測之結果
 
     before(async function() {
+        this.timeout(180000)
         await startServersOnce()
         let t0 = Date.now()
 

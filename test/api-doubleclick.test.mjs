@@ -5,7 +5,7 @@ import u8arr2obj from 'wsemi/src/u8arr2obj.mjs'
 import ds from '../src/schema/index.mjs'
 import hashPassword, { verifyPassword } from '../server/hashPassword.mjs'
 import { woItems } from '../g_mOrm.mjs'
-import { startServersOnce, cleanup, apiUrl, resetToBaseSeed, deleteNonBaseSeed } from './tools/e2e-setup.mjs'
+import { startServersOnce, apiUrl, resetToBaseSeed, deleteNonBaseSeed } from './tools/e2e-setup.mjs'
 
 
 //
@@ -83,7 +83,7 @@ let dc01Target = {
 let dc02NewAccount = 'dc02-target'
 let dc02NewEmail = 'dc02-target@test.com'
 let dc02NewName = 'DC02 NewUser'
-let dc02NewPassword = 'Pw@xkRb91!'  //不含 dc02target 任何連續 2 字, 通過 noConsecutiveCharsFromAccount=2
+let dc02NewPassword = 'Pw@xkRb91!' //不含 dc02target 任何連續 2 字, 通過 noConsecutiveCharsFromAccount=2
 
 //用於 E2E-DC-03-resend-verify: 需要未驗證 (timeVerified='') 的 user, 才能進 resendVerifyEmail
 let dc03Target = {
@@ -100,8 +100,8 @@ let dc03Target = {
 let dc04Target = {
     id: 'id-dc04-target',
     account: 'dc04-target',
-    rawPassword: 'Pw@Yza91!',   //舊密碼 (不含 dc04target 任何連續 2 字)
-    newPassword: 'Pw@Lmb73!',   //新密碼 (不含 dc04target / 舊密碼任何連續 2 字)
+    rawPassword: 'Pw@Yza91!', //舊密碼 (不含 dc04target 任何連續 2 字)
+    newPassword: 'Pw@Lmb73!', //新密碼 (不含 dc04target / 舊密碼任何連續 2 字)
     name: 'DC04 Target',
     email: 'dc04-target@test.com',
     isAdmin: 'n',
@@ -269,7 +269,7 @@ describe('doubleclick API E2E — backend mutex 並行序列化回歸', function
     this.timeout(90000)
 
     beforeEach(async function() {
-        this.timeout(90000)
+        this.timeout(180000)
         await startServersOnce()
         await deleteTestUsersAndTokens()
         await insertTestUsersAndTokens()
@@ -298,7 +298,6 @@ describe('doubleclick API E2E — backend mutex 並行序列化回歸', function
 
         //驗證 2: 失敗訊息含 throttle 標識
         //對應 procCore.mjs line 1158: reject('reset already triggered, please wait')
-        let errMsg = msgs.find((m) => !m || m === 'ok' ? false : true) //取出 error 訊息 (非 'ok')
         let combined = msgs.join(' | ')
         assert.strict.equal(
             combined.includes('adminResetPasswordAlreadyTriggered'),
@@ -351,7 +350,6 @@ describe('doubleclick API E2E — backend mutex 並行序列化回歸', function
         //確認 dc03Target 仍未驗證 (resendVerifyEmail 條件)
         let usBefore = await woItems.users.select({ id: dc03Target.id })
         assert.strict.equal(usBefore[0].timeVerified, '', `預期 dc03Target.timeVerified 為空, 實際: ${usBefore[0].timeVerified}`)
-        let tokenVerifyBefore = usBefore[0].tokenVerify
 
         //並行 2 次 resendVerifyEmail(lang, account, email)
         let args = ['eng', dc03Target.account, dc03Target.email]
@@ -359,7 +357,7 @@ describe('doubleclick API E2E — backend mutex 並行序列化回歸', function
             callRpc('resendVerifyEmail', args, 'dummy'),
             callRpc('resendVerifyEmail', args, 'dummy'),
         ])
-        let { successCount, errorCount, msgs } = summarize(results)
+        let { errorCount, msgs } = summarize(results)
 
         //驗證 1: mutex 序列化 → 第 2 次並行呼叫「必」撞 throttle reject 'userRegistrationResendThrottled'.
         //此為本 case 核心契約, 且與 SMTP 是否配置「無關」: throttle 寫入 (lastResendTime.set) 在 srEmail.send 之前
@@ -380,8 +378,7 @@ describe('doubleclick API E2E — backend mutex 並行序列化回歸', function
         //   不可能出現「先改成 A 又被覆蓋成 B」的 lost-update 痕跡. 此處單純驗 user 仍只 1 筆 (sanity).
         let usAfter = await woItems.users.select({ id: dc03Target.id })
         assert.strict.equal(usAfter.length, 1, `預期 dc03Target 仍只 1 筆, 實際 ${usAfter.length}`)
-        //tokenVerifyBefore 可能未變 (兩條都失敗) 或變了一次 (第 1 次成功 path), 都接受
-        void tokenVerifyBefore
+        //tokenVerify 可能未變 (兩條都失敗) 或變了一次 (第 1 次成功 path), 都接受, 故不比對
     })
 
 
@@ -552,6 +549,4 @@ describe('doubleclick API E2E — backend mutex 並行序列化回歸', function
 })
 
 
-//手動觸發 cleanup (僅在直接 node 跑時; mocha 環境由 e2e-setup 的 root after() 觸發)
-//本檔無 --baseline 直跑模式 (純 verify, 無 baseline), 不需 main(), cleanup 由 mocha after() 處理.
-void cleanup
+//本檔無 --baseline 直跑模式 (純 verify, 無 baseline), 不需 main(), 服務之收尾由 e2e-setup 註冊之 root after() 處理.

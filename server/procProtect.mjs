@@ -1,6 +1,4 @@
-import path from 'path'
-import fs from 'fs'
-import { isIP } from 'net'
+import { isIP, BlockList } from 'net'
 import ot from 'dayjs'
 import get from 'lodash-es/get.js'
 import each from 'lodash-es/each.js'
@@ -9,23 +7,10 @@ import size from 'lodash-es/size.js'
 import trim from 'lodash-es/trim.js'
 import iseobj from 'wsemi/src/iseobj.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
-import ispint from 'wsemi/src/ispint.mjs'
-import isearr from 'wsemi/src/isearr.mjs'
-import ispnum from 'wsemi/src/ispnum.mjs'
 import istimemsTZ from 'wsemi/src/istimemsTZ.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
-import ispm from 'wsemi/src/ispm.mjs'
-import cint from 'wsemi/src/cint.mjs'
 import sep from 'wsemi/src/sep.mjs'
-import j2o from 'wsemi/src/j2o.mjs'
-import strleft from 'wsemi/src/strleft.mjs'
-import strright from 'wsemi/src/strright.mjs'
-import strdelright from 'wsemi/src/strdelright.mjs'
-import ltdtDiffByKey from 'wsemi/src/ltdtDiffByKey.mjs'
-import ltdtmapping from 'wsemi/src/ltdtmapping.mjs'
 import haskey from 'wsemi/src/haskey.mjs'
-import arrHas from 'wsemi/src/arrHas.mjs'
-import pm2resolve from 'wsemi/src/pm2resolve.mjs'
 import pmSeries from 'wsemi/src/pmSeries.mjs'
 import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
 import maskDiagToken from 'wsemi/src/maskDiagToken.mjs'
@@ -36,15 +21,17 @@ import { LOG_ERR_OPT } from './srLog.mjs'
 
 
 //來源 IP 取自 X-Forwarded-For 之值: 合法 IP 之長度上限(IPv6 文字最長 45 字元, 外加 zone 識別碼; net.isIP 對 zone 識別碼長度無上限,
-//  單獨依 isIP 時 `::1%` 加萬字元仍被判為 IP)、非合法 IP 時之 warn 限流間隔(ms)與預覽長度 (R-IP-01)
+//  單獨依 isIP 時 `::1%` 加萬字元仍被判為 IP)、非合法 IP 時之 warn 預覽長度 (R-IP-01)
 let FORWARDED_IP_MAX_LEN = 64
-let FORWARDED_WARN_INTERVAL_MS = 10 * 1000
 let FORWARDED_PREVIEW_LEN = 64
 
 //來源 IP 之帶 port 形式(去 port 取 IP 之唯一正規化, R-IP-01): IPv4:port 與括號形式 [IPv6]:port; port 為 1~5 位十進位數字且不得超過 FORWARDED_PORT_MAX
 let FORWARDED_RE_V4_PORT = /^(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})$/
 let FORWARDED_RE_V6_PORT = /^\[([^[\]]+)\]:(\d{1,5})$/
 let FORWARDED_PORT_MAX = 65535
+
+//每個請求皆可能觸發之 log 其限流間隔(ms), 見 mkLogGate
+let LOG_GATE_INTERVAL_MS = 10 * 1000
 
 
 function proc(woItems, p, opt = {}) {
@@ -65,6 +52,7 @@ function proc(woItems, p, opt = {}) {
         minForIpCallApi,
         numForIpCallApi,
         minBlockForIpCallApi,
+        ipsTrusted = [],
     } = opt
 
     //check
@@ -90,7 +78,7 @@ function proc(woItems, p, opt = {}) {
     }
 
 
-    //mkKp: 以使用端字串(帳號、權杖、來源 IP)為鍵之容器一律無原型 (R-KEY-01):
+    //mkKp: 計數容器(鍵為使用者主鍵、權杖列主鍵、來源 IP)一律無原型 (R-KEY-01):
     //  鍵為 constructor、__proto__、toString 等原型鍵名時, 一般物件之 kp[key] 取得繼承值而 .push 拋 TypeError (async 函數之 reject 未被接住, 行程結束),
     //  __proto__ 之指派被忽略; 無原型物件下皆為一般鍵. 查值一律 kp[key], 不經 lodash get (含 . 或 [ 之字串會被解析為路徑)
     let mkKp = () => Object.create(null)
@@ -117,7 +105,7 @@ function proc(woItems, p, opt = {}) {
     }
 
 
-    //kpAccountLoginFailed
+    //kpAccountLoginFailed, 鍵為使用者主鍵: 帳號查得使用者後才計次, 查無者不建立任何紀錄 (R-CNT-01)
     let kpAccountLoginFailed = mkKp()
 
 
@@ -264,11 +252,14 @@ function proc(woItems, p, opt = {}) {
     let loginByAccountAndPassword = async(account, password) => {
 
         //blocked
-        //getBlockedByAccount: 帳號不存在 (_getGenUserByKV reject 'can not find...') → 統一轉 key
+        //getGenUserByAccount: 帳號不存在 (_getGenUserByKV reject 'can not find...') → 統一轉 key
         //'failedLoginForCatch' (anti-enum, 與密碼錯同訊息, 不洩漏帳號是否存在); 由 kpfun _tErr 翻譯.
         let blocked = false
+        let accountId = ''
         try {
-            blocked = await getBlockedByAccount(account)
+            let u = await p.getGenUserByAccount(account)
+            blocked = await getBlockedByUser(u)
+            accountId = u.id //失敗次數之鍵用使用者主鍵, 不用請求送來之帳號字串 (R-CNT-01)
         }
         catch (err) {
             return Promise.reject(`failedLoginForCatch`)
@@ -295,30 +286,30 @@ function proc(woItems, p, opt = {}) {
                 }
 
                 //清除帳號的登入失敗紀錄 (刪鍵, 不留空陣列: R-CNT-01)
-                delete kpAccountLoginFailed[account]
+                delete kpAccountLoginFailed[accountId]
 
             })
             .catch(async (err) => {
                 // console.log('p.loginByAccountAndPassword catch', err)
 
                 //default
-                if (!kpAccountLoginFailed[account]) {
-                    kpAccountLoginFailed[account] = []
+                if (!kpAccountLoginFailed[accountId]) {
+                    kpAccountLoginFailed[accountId] = []
                 }
 
                 //儲存帳號的登入失敗紀錄
-                kpAccountLoginFailed[account].push(ot().format('YYYY-MM-DDTHH:mm:ss.SSSZ'))
-                // console.log(account, `kpAccountLoginFailed[account]`, kpAccountLoginFailed[account])
+                kpAccountLoginFailed[accountId].push(ot().format('YYYY-MM-DDTHH:mm:ss.SSSZ'))
+                // console.log(accountId, `kpAccountLoginFailed[accountId]`, kpAccountLoginFailed[accountId])
 
                 //即時封鎖判定 (D24-即時): 於失敗當下直接判斷, 不再依賴 2s timer.
                 //window 計算沿用原 timer 邏輯: timeStart = 現在 - minForAccountLoginFailed 分鐘, 僅保留窗內紀錄.
                 let timeStart = ot().add(-minForAccountLoginFailed, 'minute').format('YYYY-MM-DDTHH:mm:ss.SSSZ')
-                let recs = kpAccountLoginFailed[account].filter((timeRec) => {
+                let recs = kpAccountLoginFailed[accountId].filter((timeRec) => {
                     return timeRec >= timeStart
                 })
 
                 //更新, 僅保留窗內紀錄 (順便剪枝, 避免記憶體累積)
-                kpAccountLoginFailed[account] = recs
+                kpAccountLoginFailed[accountId] = recs
 
                 //nrecs
                 let nrecs = size(recs)
@@ -352,7 +343,7 @@ function proc(woItems, p, opt = {}) {
 
     //NB: 原「限制帳號最大登入失敗(密碼錯誤)次數」之封鎖判定 2s timer 已移除 (D24-即時),
     //封鎖判定改於登入失敗當下同步處理 (見上 loginByAccountAndPassword catch).
-    //但只失敗過一次、之後未再嘗試登入的帳號, 其 kpAccountLoginFailed[account] 不會被上述 catch
+    //但只失敗過一次、之後未再嘗試登入的帳號, 其 kpAccountLoginFailed[accountId] 不會被上述 catch
     //再次觸發剪枝, 窗外過期紀錄與 key 本身會永久殘留 (記憶體緩慢累積, D24 回歸, 詳 z審計報告v3.md F-1).
     //保留一個純剪枝用途之輕量 timer(不含封鎖判定, 避免與即時路徑重複觸發 blockAccount): 定期把窗外
     //已無有效紀錄之帳號 key 整個 delete(而非僅設為 []), 真正歸零記憶體佔用, 防撒網式帳號列舉放大累積.
@@ -363,26 +354,29 @@ function proc(woItems, p, opt = {}) {
         let timeStart = ot().add(-minForAccountLoginFailed, 'minute').format('YYYY-MM-DDTHH:mm:ss.SSSZ')
 
         //逐帳號剪枝, 窗內仍有紀錄則保留壓縮後陣列, 窗內全無則整個 delete key (pruneKpKey, R-CNT-01)
-        await pmSeries(kpAccountLoginFailed, async (times, account) => {
-            pruneKpKey(kpAccountLoginFailed, account, times, timeStart)
+        await pmSeries(kpAccountLoginFailed, async (times, accountId) => {
+            pruneKpKey(kpAccountLoginFailed, accountId, times, timeStart)
         })
 
     }, timerError), 2000)
 
 
-    //kpTokenCallApi
+    //kpTokenCallApi, 鍵為權杖列主鍵(tokens.id): 權杖查得列後才計次, 查無者不建立任何紀錄 (R-CNT-01)
     let kpTokenCallApi = mkKp()
 
 
-    //blockAccountByToken
-    let blockAccountByToken = async (token) => {
+    //blockAccountByToken, tokenId 為權杖列主鍵
+    let blockAccountByToken = async (tokenId) => {
 
         //getTokenByKV
-        let t = await p.getTokenByKV('token', token)
+        let t = await p.getTokenByKV('id', tokenId)
 
         // //check, 不用檢測, 若resolve必定有, 若reject則由外部處理
         // if (!iseobj(t)) {
         // }
+
+        //token, 權杖字串, 僅供診斷紀錄(遮罩後)
+        let token = get(t, 'token', '')
 
         //isApp, 應用系統 token (isApp='y') 為受信任之系統整合 token, 無對應使用者, 不套用個人 token 之速率封鎖 (ADR-052).
         //原先靠 getGenUserByUserId 查無使用者而 reject 達成隱性豁免 (每 2 秒 console 洗版 3 行), 此處改為明確跳過並記 debug
@@ -398,7 +392,7 @@ function proc(woItems, p, opt = {}) {
 
         //check
         if (!isestr(userId)) {
-            // console.log('token', token)
+            // console.log('tokenId', tokenId)
             // console.log('t', t)
             return Promise.reject(`invalid userId`)
         }
@@ -416,7 +410,7 @@ function proc(woItems, p, opt = {}) {
             //重讀 token 並再驗身分: 鎖外判定其為使用者 token 與擁有者後, 等鎖期間後台存檔可能已將其升為應用系統金鑰(受信任, 不套用個人速率封鎖)、換擁有者, 或已被登出 / 撤銷;
             //身分已與鎖外判定不符則不封鎖(以鎖內新鮮狀態為準)
             let tn = null
-            await p.getTokenByKV('token', token)
+            await p.getTokenByKV('id', tokenId)
                 .then((r) => {
                     tn = r
                 })
@@ -479,24 +473,24 @@ function proc(woItems, p, opt = {}) {
     }
 
 
-    //callApiByToken
-    let callApiByToken = async(token) => {
+    //callApiByToken, tokenId 為權杖列主鍵: 只由查得權杖列者呼叫, 不得以請求送來之權杖字串呼叫 (R-CNT-01)
+    let callApiByToken = async(tokenId) => {
 
         //default
-        if (!kpTokenCallApi[token]) {
-            kpTokenCallApi[token] = []
+        if (!kpTokenCallApi[tokenId]) {
+            kpTokenCallApi[tokenId] = []
         }
 
         //儲存token的調用API紀錄
-        kpTokenCallApi[token].push(ot().format('YYYY-MM-DDTHH:mm:ss.SSSZ'))
-        // console.log(token, `kpTokenCallApi[token]`, kpTokenCallApi[token])
+        kpTokenCallApi[tokenId].push(ot().format('YYYY-MM-DDTHH:mm:ss.SSSZ'))
+        // console.log(tokenId, `kpTokenCallApi[tokenId]`, kpTokenCallApi[tokenId])
 
     }
 
 
     //getInforsByTokenCallApi
-    let getInforsByTokenCallApi = async(token) => {
-        let rs = kpTokenCallApi[token]
+    let getInforsByTokenCallApi = async(tokenId) => {
+        let rs = kpTokenCallApi[tokenId]
         if (rs === undefined) {
             rs = []
         }
@@ -505,8 +499,8 @@ function proc(woItems, p, opt = {}) {
 
 
     //getCountsByTokenCallApi
-    let getCountsByTokenCallApi = async(token) => {
-        let rs = await getInforsByTokenCallApi(token)
+    let getCountsByTokenCallApi = async(tokenId) => {
+        let rs = await getInforsByTokenCallApi(tokenId)
         let nrs = size(rs)
         return nrs
     }
@@ -520,11 +514,11 @@ function proc(woItems, p, opt = {}) {
         // console.log('timeStart', timeStart)
 
         //偵測token調用API次數
-        await pmSeries(kpTokenCallApi, async (times, token) => {
+        await pmSeries(kpTokenCallApi, async (times, tokenId) => {
 
             //recs, 提取指定時間範圍內的紀錄, 並更新容器: 僅保留指定時間範圍內的紀錄, 窗內無紀錄則刪除該鍵 (pruneKpKey, R-CNT-01)
-            let recs = pruneKpKey(kpTokenCallApi, token, times, timeStart)
-            // console.log(token, 'recs', recs)
+            let recs = pruneKpKey(kpTokenCallApi, tokenId, times, timeStart)
+            // console.log(tokenId, 'recs', recs)
 
             //容器或該鍵已被換掉 (times 為舊快照): 略過本鍵, 不據舊紀錄封鎖
             if (recs === null) {
@@ -533,14 +527,14 @@ function proc(woItems, p, opt = {}) {
 
             //nrecs
             let nrecs = size(recs)
-            // console.log(token, 'nrecs', nrecs)
+            // console.log(tokenId, 'nrecs', nrecs)
 
             //check (D07: 門檻由 >= 改為 >, 即「次數 > 上限」才封鎖)
             if (nrecs > numForTokenCallApi) {
-                // console.log(`token[${token}]: nrecs[${nrecs}] > numForTokenCallApi[${numForTokenCallApi}]`)
+                // console.log(`tokenId[${tokenId}]: nrecs[${nrecs}] > numForTokenCallApi[${numForTokenCallApi}]`)
 
                 //blockAccountByToken, 沒封鎖token, 是通過封鎖使用者且直接刪除使用userId之token; 逐token攔下, 一筆失敗不中斷其他token
-                await blockAccountByToken(token)
+                await blockAccountByToken(tokenId)
                     .catch((err) => {
                         console.log('err', getDiagBriefErr(err))
                     })
@@ -562,42 +556,36 @@ function proc(woItems, p, opt = {}) {
     }
 
 
-    //warnInvalidForwardedFor: X-Forwarded-For 之值非合法 IP 而退回連線位址時記 warn (R-IP-01):
-    //  至多每 FORWARDED_WARN_INTERVAL_MS 一筆, 期間略過之次數於下一筆以 suppressed 帶出;
-    //  該值為使用端可植入之任意字串, 只記長度與前 FORWARDED_PREVIEW_LEN 字元, 不整段寫入 log; srLog 未給或無 warn 函式時略過
-    let tsWarnForwarded = null
-    let nSuppressedForwarded = 0
-    let warnInvalidForwardedFor = (raw, ipUsed) => {
-        if (!(srLog && isfun(srLog.warn))) {
-            return
-        }
-        let now = Date.now()
-        if (tsWarnForwarded !== null) {
-            if (now < tsWarnForwarded) {
-                //時鐘回撥: 以現時重設窗口起點並略過本筆 (連續回撥亦不致每筆皆記)
-                tsWarnForwarded = now
-                nSuppressedForwarded++
-                return
+    //mkLogGate: 每個請求皆可能觸發之 log 其限流: 至多每 LOG_GATE_INTERVAL_MS 一筆; 回傳函數於本筆應記時回傳先前略過之次數(供下一筆以 suppressed 帶出), 應略過時回傳 null
+    let mkLogGate = () => {
+        let ts = null
+        let nSuppressed = 0
+        return () => {
+            let now = Date.now()
+            if (ts !== null) {
+                if (now < ts) {
+                    //時鐘回撥: 以現時重設窗口起點並略過本筆 (連續回撥亦不致每筆皆記)
+                    ts = now
+                    nSuppressed++
+                    return null
+                }
+                if (now - ts < LOG_GATE_INTERVAL_MS) {
+                    nSuppressed++
+                    return null
+                }
             }
-            if (now - tsWarnForwarded < FORWARDED_WARN_INTERVAL_MS) {
-                nSuppressedForwarded++
-                return
-            }
+            let suppressed = nSuppressed
+            ts = now
+            nSuppressed = 0
+            return suppressed
         }
-        let suppressed = nSuppressedForwarded
-        tsWarnForwarded = now
-        nSuppressedForwarded = 0
+    }
 
-        //記錄失敗 (同步拋錯或回傳被 reject 之 Promise) 不得使取 IP 失敗: 使用端以非 IP 標頭即可觸發此路徑, 記錄器故障不應放大為請求失敗
+
+    //logSafe: 執行記錄函數, 其失敗(同步拋錯或回傳被 reject 之 Promise)不外傳: 使用端之請求即可觸發者, 記錄器故障不應放大為請求失敗
+    let logSafe = (fn) => {
         try {
-            let r = srLog.warn({
-                event: 'fun-getIpByHeaders',
-                key: 'invalidForwardedFor',
-                len: raw.length,
-                preview: maskDiagText(raw, [], { oneline: true, maxLen: FORWARDED_PREVIEW_LEN }), //請求標頭之原值(使用端可植入): 單行化(控制字元與格式字元含雙向字元換成 ?)、限長、並遮憑證樣式(D6)
-                ip: ipUsed,
-                suppressed,
-            })
+            let r = fn()
             if (r && isfun(r.catch)) {
                 r.catch(() => {})
             }
@@ -605,6 +593,28 @@ function proc(woItems, p, opt = {}) {
         catch (err) {
             //診斷輸出失敗, 略過
         }
+    }
+
+
+    //warnInvalidForwardedFor: X-Forwarded-For 之值非合法 IP 而退回連線位址時限流記 warn (R-IP-01):
+    //  該值為使用端可植入之任意字串, 只記長度與前 FORWARDED_PREVIEW_LEN 字元, 不整段寫入 log; srLog 未給或無 warn 函式時略過
+    let gateForwarded = mkLogGate()
+    let warnInvalidForwardedFor = (raw, ipUsed) => {
+        if (!(srLog && isfun(srLog.warn))) {
+            return
+        }
+        let suppressed = gateForwarded()
+        if (suppressed === null) {
+            return
+        }
+        logSafe(() => srLog.warn({
+            event: 'fun-getIpByHeaders',
+            key: 'invalidForwardedFor',
+            len: raw.length,
+            preview: maskDiagText(raw, [], { oneline: true, maxLen: FORWARDED_PREVIEW_LEN }), //請求標頭之原值(使用端可植入): 單行化(控制字元與格式字元含雙向字元換成 ?)、限長、並遮憑證樣式(D6)
+            ip: ipUsed,
+            suppressed,
+        }))
     }
 
 
@@ -892,8 +902,69 @@ function proc(woItems, p, opt = {}) {
     }
 
 
-    //callApiByIp
+    //isTrustedIp: 來源 IP 是否列於 ipsTrusted(啟動時已驗為合法 IP). 以 net.BlockList 比對位址而非字串:
+    //  '192.0.2.5' 與雙協定監聽時所見之 '::ffff:192.0.2.5'、IPv6 之大小寫與縮寫視為同一位址; 只影響本判定, 取得與登錄之 IP 仍不改寫 (R-IP-01)
+    let listTrusted = new BlockList()
+    each(ipsTrusted, (ip) => {
+        listTrusted.addAddress(ip, isIP(ip) === 4 ? 'ipv4' : 'ipv6')
+    })
+    let isTrustedIp = (ip) => {
+        return isestr(ip) && listTrusted.check(ip, isIP(ip) === 4 ? 'ipv4' : 'ipv6')
+    }
+
+
+    //logBlockUnknown: 無法判定是否封鎖(取不到 IP、封鎖表讀取失敗、該列之封鎖時間格式不正確)而拒絕時記 error, 各原因分別限流(每個請求皆可能觸發):
+    //  對外之回應與封鎖中相同, 不留紀錄則部署方無從分辨; 只記固定之原因鍵與來源 IP, 不記錯誤原文(封鎖時間不正確者其原文含欄位值)
+    let kpGateBlockUnknown = {
+        invalidIp: mkLogGate(),
+        invalidTimeBlocked: mkLogGate(),
+        readFailed: mkLogGate(),
+    }
+    let logBlockUnknown = (ip, err) => {
+        if (!(srLog && isfun(srLog.error))) {
+            return
+        }
+        let key = 'readFailed'
+        if (!isestr(ip)) {
+            key = 'invalidIp'
+        }
+        else if (isestr(err) && err.startsWith('invalid timeBlocked[')) {
+            key = 'invalidTimeBlocked'
+        }
+        let suppressed = kpGateBlockUnknown[key]()
+        if (suppressed === null) {
+            return
+        }
+        logSafe(() => srLog.error({ event: 'fun-getBlockedByConnIp', key, ip, suppressed }))
+    }
+
+
+    //getBlockedByConnIp: 來源 IP 之封鎖檢查, 資料通道(verifyConn)與 HTTP 路由(routeWrap)之單一擁有者 (R-IPBLOCK-01, ADR-113), resolve 為是否拒絕, 不 reject:
+    //  列於 ipsTrusted 者不查封鎖表, 恆不拒絕; 取不到 IP、查詢失敗或封鎖時間格式不正確者一律拒絕(fail closed)並記 log
+    let getBlockedByConnIp = async(ip) => {
+        if (isTrustedIp(ip)) {
+            return false
+        }
+        let b = true
+        await getBlockedByIp(ip)
+            .then((res) => {
+                b = res !== false //恰為 false 才算未封鎖
+            })
+            .catch((err) => {
+                b = true
+                logBlockUnknown(ip, err)
+            })
+        return b
+    }
+
+
+    //callApiByIp, 列於 ipsTrusted 者不計次, 故不會被自動封鎖
     let callApiByIp = async(ip) => {
+
+        //check
+        if (isTrustedIp(ip)) {
+            return
+        }
 
         //default
         if (!kpIpCallApi[ip]) {
@@ -1049,6 +1120,7 @@ function proc(woItems, p, opt = {}) {
         getCountsByTokenCallApi,
 
         getIpByHeaders,
+        getBlockedByConnIp,
 
         callApiByIp,
         getInforsByIpCallApi,

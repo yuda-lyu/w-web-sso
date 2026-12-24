@@ -1,7 +1,7 @@
 //unit-tablock.test.mjs — 寫入站點之表鎖 (每表一鍵、全實例共用; 多人同時編輯之寫入契約 §7、§13 V14)
 //
 // 依據:
-//   - 規格 C:\opensrcOper\dspec\多人同時編輯之寫入契約.md §7(鎖)、§13 V14(並行: 比對與寫入間不可能插入他人寫入)
+//   - 跨套件規格「多人同時編輯之寫入契約」 §7(鎖)、§13 V14(並行: 比對與寫入間不可能插入他人寫入)
 //   - 規則帳本 sgud/rule/rulebook_concurrency.md R-CONC-01: server/ 之 19 個 ORM 寫入站點 S01~S19 全數在該表表鎖內執行
 // 作法(人為延遲, 同 V14): 由測試以 withTabLocks(與 procCore / procProtect 同一組鎖管理器)持有該表之鎖 → 觸發站點 →
 //   斷言「站點未完成、該表無任何寫入」→ 放行 → 站點完成且已寫入. 無鎖之站點在持鎖期間即寫入或完成而失敗.
@@ -218,8 +218,8 @@ describe('19 個 server 寫入站點皆在表鎖內 (R-CONC-01, V14)', function(
         for (let held of [['users'], ['tokens']]) {
             let env = mkEnvSso()
             let { pp, timers } = mkProtect(env)
-            await pp.callApiByToken('tk-a1')
-            await pp.callApiByToken('tk-a1')
+            await pp.callApiByToken('t-a1')
+            await pp.callApiByToken('t-a1')
             await assertWaits(`S16 hold[${held}]`, env, held, ['users', 'tokens'], () => timers[1]())
             assert.ok(env.users.get('u-a').timeBlocked !== '')
             assert.strictEqual(env.tokens.get('t-a1'), undefined)
@@ -320,8 +320,8 @@ describe('站點之全部寫入皆發生在自己持有的表鎖內 (R-CONC-01; 
                 }
             }],
             ['S16 blockAccountByToken', async (env, pp, timers) => {
-                await pp.callApiByToken('tk-a1')
-                await pp.callApiByToken('tk-a1')
+                await pp.callApiByToken('t-a1')
+                await pp.callApiByToken('t-a1')
                 return () => timers[1]()
             }],
             ['S17 blockIpByIp 新增', async (env, pp, timers) => {

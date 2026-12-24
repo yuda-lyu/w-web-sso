@@ -9,7 +9,7 @@ import { stripComments } from './tools/diagWire.mjs'
 
 //
 // console 診斷不輸出資料值之站點不變式 (R-LOG-01; spec: spec/設計要點與取捨.md ADR-101, 取代 ADR-068 M 契約中 console 之 maskKv 規則與 R-QKEY-01 規則 4 之 console 部分;
-// 跨套件規格: C:\opensrcOper\dspec\診斷輸出與遮罩.md D2「預設不輸出資料值」、輸入參數之檢測機制.md V20「訊息與 throw / reject 前之 console 皆不含輸入值」; 使用者 2026-10-29 裁示, 主控 2026-10-31 派工)
+// 跨套件規格: 「診斷輸出與遮罩」 D2「預設不輸出資料值」、輸入參數之檢測機制.md V20「訊息與 throw / reject 前之 console 皆不含輸入值」; 使用者 2026-10-29 裁示, 主控 2026-10-31 派工)
 //
 // 規則(每個 it 標題註明對應之站點): console 診斷只印「鍵名、型別或固定詞彙」, 不印使用者物件、請求本體、傳入參數值、資料表與後端之回傳值(含錯誤原文)、設定值;
 //   錯誤只印安全摘要 { errType, errCode }(wsemi getDiagBriefErr), 欄位名須在本套件資料表之欄位名單內才照印, 否則只給型別.
@@ -337,8 +337,8 @@ describe('procProtect 之 console 站點不輸出資料值 (R-LOG-01, ADR-101)',
     it('CNL-P02 [權杖調用次數封鎖計時器] blockAccountByToken 之 reject 不輸出', async function() {
         let env = mkEnvSso()
         let { pp, timers } = mkProtect(env, failLocks)
-        await pp.callApiByToken('tk-a1')
-        await pp.callApiByToken('tk-a1')
+        await pp.callApiByToken('t-a1')
+        await pp.callApiByToken('t-a1')
         let lines = await captureConsole(async () => {
             await timers[1]()
         })

@@ -117,14 +117,14 @@ let osPort = () => new Promise((resolve, reject) => {
     })
 })
 
-//取兩個動態基準埠: 作業系統配發之埠往下移 20000(落在 29152～45535, 避開系統動態埠池 49152+ 常被他人連線暫用, 位移後相撞)、兩者相距 ≥ 400,
+//取兩個動態基準埠: 作業系統配發之埠折回 15000～28999(含 500 與位移 300 仍低於 30000, 避開系統動態埠池: 預設 49152 起, 可能被設定為自 30000 起, 常被他人連線暫用, 位移後相撞)、兩者相距 ≥ 400,
 //  且位移 0～300 之各組埠皆空閒(占用情境之期望位移才可預測); 與 OTHER_TEST_PORTS 無交集
 let pickBases = async () => {
     let avoid = otherPorts()
     for (let k = 0; k < 100; k++) {
         //Windows 連續配發相鄰之埠(實測 60831、60832…), 故前端基準埠另加 500, 確保兩組位移 0～300 之埠不重疊
-        let a = (await osPort()) - 20000
-        let b = (await osPort()) - 20000 + 500
+        let a = 15000 + ((await osPort()) % 14000)
+        let b = 15000 + ((await osPort()) % 14000) + 500
         if (Math.abs(a - b) < 400 || [0, 100, 200, 300].some((o) => avoid.includes(a + o) || avoid.includes(b + o))) {
             continue
         }

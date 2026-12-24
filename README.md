@@ -23,7 +23,7 @@ A web service for SSO.
 
 | 名稱 | 參數 | 說明 |
 | --- | --- | --- |
-| WWebSso | WOrm, url, db, [pathSettings], [optExt], [optExt.serverPort], [optExt.useCheckUser], [optExt.getUserById], [optExt.useExcludeWhenNotAdmin], [optExt.webName], [optExt.webDescription], [optExt.webLogo], [optExt.webBackgoundGradientColors], [optExt.webKey], [optExt.salt], [optExt.minExpired], [optExt.minForAccountLoginFailed], [optExt.numForAccountLoginFailed], [optExt.minBlockForAccountLoginFailed], [optExt.minForTokenCallApi], [optExt.numForTokenCallApi], [optExt.minBlockForTokenCallApi], [optExt.minForIpCallApi], [optExt.numForIpCallApi], [optExt.minBlockForIpCallApi], [optExt.userLogo], [optExt.subfolder], [optExt.mappingBy], [optExt.kpLangExt], [optExt.logFd], [optExt.logInterval], [optExt.logNumKeep], [optExt.emSrcEmail], [optExt.emSrcPW], [optExt.emSrcHost], [optExt.emSrcPort], [optExt.allowUserRegistration], [optExt.siteUrl], [optExt.verifyBaseUrl], [optExt.passwordPolicy], [optExt.cleanKpIpCallApiForIps], [optExt.cleanKpIpCallApiForToken], [optExt.cleanKpAccountLoginFailedForIps], [optExt.cleanKpAccountLoginFailedForToken], [optExt.pathTemplate], [optExt.chpwEmTitle], [optExt.chpwEmContent], [optExt.regVerifyEmTitle], [optExt.regVerifyEmContent], [optExt.resetPwEmTitle], [optExt.resetPwEmContent], [optExt.userRegistrationVerifySuccess], [optExt.verifyEmailAlreadyVerified], [optExt.verifyEmailInvalidToken], [optExt.verifyEmailFailed], [optExt.verifyEmailResultContent] | WWebSso 單一登入(SSO)伺服器 |
+| WWebSso | WOrm, url, db, [pathSettings], [optExt], [optExt.serverPort], [optExt.useCheckUser], [optExt.getUserById], [optExt.useExcludeWhenNotAdmin], [optExt.webName], [optExt.webDescription], [optExt.webLogo], [optExt.webBackgoundGradientColors], [optExt.webKey], [optExt.salt], [optExt.minExpired], [optExt.minForAccountLoginFailed], [optExt.numForAccountLoginFailed], [optExt.minBlockForAccountLoginFailed], [optExt.minForTokenCallApi], [optExt.numForTokenCallApi], [optExt.minBlockForTokenCallApi], [optExt.minForIpCallApi], [optExt.numForIpCallApi], [optExt.minBlockForIpCallApi], [optExt.ipsTrusted], [optExt.sizeMsg], [optExt.userLogo], [optExt.subfolder], [optExt.mappingBy], [optExt.kpLangExt], [optExt.logFd], [optExt.logInterval], [optExt.logNumKeep], [optExt.emSrcEmail], [optExt.emSrcPW], [optExt.emSrcHost], [optExt.emSrcPort], [optExt.allowUserRegistration], [optExt.siteUrl], [optExt.verifyBaseUrl], [optExt.passwordPolicy], [optExt.cleanKpIpCallApiForIps], [optExt.cleanKpIpCallApiForToken], [optExt.cleanKpAccountLoginFailedForIps], [optExt.cleanKpAccountLoginFailedForToken], [optExt.pathTemplate], [optExt.chpwEmTitle], [optExt.chpwEmContent], [optExt.regVerifyEmTitle], [optExt.regVerifyEmContent], [optExt.resetPwEmTitle], [optExt.resetPwEmContent], [optExt.userRegistrationVerifySuccess], [optExt.verifyEmailAlreadyVerified], [optExt.verifyEmailInvalidToken], [optExt.verifyEmailFailed], [optExt.verifyEmailResultContent] | WWebSso 單一登入(SSO)伺服器 |
 
 <!-- wpt:api:end -->
 
@@ -115,6 +115,53 @@ await getUserByToken(url, 'your-app-token', 'token-to-verify')
 
 ## Upgrade Notes
 
+### HTTP routes are now covered by IP blocking; new option `ipsTrusted` (behavior change, later than 1.1.129)
+
+**Action required if other systems verify tokens through the HTTP API (`/api/checkToken`, `/api/getSsoUserInfor`, etc.)**: list the IP address of every downstream backend in `ipsTrusted` (in `settings.json` or the `optExt` argument):
+
+```json
+{ "ipsTrusted": ["192.0.2.10", "2001:db8::10"] }
+```
+
+- **Why**: IP blocking used to apply only to the data channel used by the web pages. A blocked IP could still call the HTTP routes. The block is now checked on both paths, so if a downstream backend shares an IP address with blocked browser traffic (same host, or same outbound address), its token verification is refused as well until the block expires.
+- **What a listed IP gets**: its requests are not counted towards `numForIpCallApi`, it is never blocked automatically, and it is not checked against the block list.
+- **Accepted values**: an array of IPv4 or IPv6 addresses. CIDR ranges, host names and addresses with a port are not accepted. If the option is given and any item is not a valid IP address, startup fails with `invalid opt.ipsTrusted: must be an array of IPv4 or IPv6 addresses`. The default is `[]`.
+- **Behind a reverse proxy**: the address compared is the client IP described in "來源 IP 之信任邊界" below. The outermost proxy must overwrite `X-Forwarded-For`.
+- **Response while blocked**: `{ state: 'error', msg: 'ipBlocked' }` with the usual status code, for `logoutSsoUser`, `checkToken`, `refreshToken`, `logoutByToken`, `getSsoUsersList` and `getSsoUserInfor`. `verifyEmail` returns its usual HTML result page (status 200, no redirect) showing the text of that key. The token is not looked up. The same response is returned when the block state cannot be determined (for example, the `ips` table cannot be read); the server log then has a `fun-getBlockedByConnIp` entry with the reason, at most one every 10 seconds per reason. `ipBlocked` is a new language key (eng and cht), which `kpLangExt` can override.
+- **Browser pages that call `/api/checkToken` directly** (for example through the `detect` function of `w-ui-loginout`): treat `msg` `'ipBlocked'` as a temporary state and keep polling. A check that only accepts `state === 'success'` logs users out of the page while their token is still valid; with `detect`, return `true` from `procCheckToken` for `ipBlocked` as well. We recommend that browser pages verify tokens through their own backend, with that backend listed in `ipsTrusted`. Logging out while the IP is blocked does not delete the token on the server; it stays valid until it expires or is logged out again after the block ends.
+- **Not blocked**: `cleanKpIpCallApi` and `cleanKpAccountLoginFailed` keep their own address allow list and token. They only clear the in-memory counters; they do not lift a block that is already in place (`timeBlocked`).
+- **Not counted**: HTTP routes still do not count towards `numForIpCallApi`, because one downstream backend verifies tokens for all of its users from a single address.
+
+Other changes in the same release:
+
+- **Token call counts**: only requests whose token exists are counted, and the count is kept per token record. `logoutSsoUser` is now counted like the other token routes. Login failure counts are kept per user record.
+- **Unexpected errors on HTTP routes**: when a route fails for a reason that is not one of the documented messages, `msg` is now `anUnexpectedErrorOccurred` instead of the original error text. A summary is written to the server log (`api-error`). Documented messages are unchanged.
+- **Unknown tokens**: lookups that need to read a whole table are now merged, and `refreshToken` / `logoutByToken` / `verifyEmail` no longer wait for the table lock when the token does not exist. Results are the same as before. An ORM passed in as `WOrm` must settle every read within a finite time (set a connection or query timeout in the ORM or its driver), because later lookups on the same table wait for the read in progress.
+
+### Request body limit of the data channel: 100 MB → 20 MB; new option `sizeMsg` (behavior change, later than 1.1.129)
+
+The data channel used by the web pages (`/api/main`) used to accept request bodies of up to 100 MB, the default of the transport layer. The default is now 20 MB (20,971,520 bytes) and can be changed with `sizeMsg`, in bytes, in `settings.json` or the `optExt` argument:
+
+```json
+{ "sizeMsg": 41943040 }
+```
+
+- **Do I need to change it?** The largest legitimate request is saving a list in the admin pages, which sends the whole list. Measured body sizes (1 MB = 1,048,576 bytes):
+
+  | List | Shortest fields | Typical fields | Longest fields |
+  | --- | --- | --- | --- |
+  | 1,000 users | 0.53 MB | | |
+  | 5,000 users | 2.65 MB | | |
+  | 10,000 users | 5.31 MB | 6.28 MB | 9.85 MB |
+
+  Saving a list of 10,000 tokens takes 4.18 MB (login tokens) or 4.79 MB (application keys).
+
+  The size grows with the number of rows. With 10,000 users or fewer the default is enough; above roughly 20,000 users with long fields, raise it.
+- **What happens above the limit**: the server answers with HTTP status 413 and nothing is saved. The page shows its save-failed message followed by `Payload Too Large`, and the request is not retried.
+- **Accepted values**: a positive integer (a number, not a string). Any other value makes startup fail with `invalid opt.sizeMsg: must be a positive integer`. If the option is missing, `undefined` or `null`, the default is used.
+- **Not affected**: the HTTP routes such as `/api/checkToken`, which are all GET requests.
+- A reverse proxy in front of this service may have its own, smaller limit.
+
 ### Server log（srLog）寫入規則對齊診斷輸出規格 D6（行為變更，R-LOG-03、ADR-111）
 
 升級 `wsemi` 至 `^1.9.114`（共用函數 `maskDiagText`、`maskDiagToken`、`maskDiagHttpUrl`、`maskDiagCtrl`、`getDiagBriefErr`、`getDiagShape`）。srLog（server log 檔）之寫入處置收斂到 wsemi 共用函數，自寫之文字單行化與限長、權杖遮罩、網址遮罩三個函數（及 `src/` 下之網址遮罩檔）退場（`maskKv`、`logKey` 保留，規則更新；`srLog.mjs` 不再轉出 wsemi 函數，各站點直接引用）。**只改 log 檔之內容**：HTTP 與函數介面之回傳與 reject 值、語系 key、console 輸出、登入／封鎖／限流／權限之判定、統計數字、前端畫面與 `settings.json` 之鍵與預設皆不變。〈行為改變清單〉：
@@ -136,7 +183,7 @@ await getUserByToken(url, 'your-app-token', 'token-to-verify')
 
 ### 輸入參數檢測收斂：註冊 email 改用 wsemi `isEmail`、`serverPort` 與數值鍵給了而無效即拋錯、`opt` 只讀自身屬性（修正，R-OPT-01）
 
-**註冊 email 格式檢查之回溯爆炸（缺陷修正）**：`createUser` 原以自寫正規式 `/^[^\s@]+@[^\s@]+\.[^\s@]+$/` 檢查 email，其「`[^\s@]+` 接 `@` 接 `[^\s@]+` 接 `\.`」之分隔符可省略，對 `'a@'` 接大量 `.` 再接空白之輸入為二次方回溯（實測 1 MB 約 7.6 分鐘，期間阻塞主執行緒）；同時放行 `a@b..c`、`a@b.c`（單碼頂級網域）與任意超長輸入。可達性：僅 `allowUserRegistration=true` 時之公開註冊入口（關閉時於入口即回 `userRegistrationNotAllowed`）；請求大小上限為通訊層之 100 MB 預設（本套件未覆寫），故單一請求即可達到分鐘級阻塞。本版起 email 格式一律經 wsemi `isEmail`（全長 ≤254、`@` 之前 ≤64、dot-atom、至少一層主機名標籤加 2 碼以上頂級網域，對任意長度輸入皆為線性時間）：
+**註冊 email 格式檢查之回溯爆炸（缺陷修正）**：`createUser` 原以自寫正規式 `/^[^\s@]+@[^\s@]+\.[^\s@]+$/` 檢查 email，其「`[^\s@]+` 接 `@` 接 `[^\s@]+` 接 `\.`」之分隔符可省略，對 `'a@'` 接大量 `.` 再接空白之輸入為二次方回溯（實測 1 MB 約 7.6 分鐘，期間阻塞主執行緒）；同時放行 `a@b..c`、`a@b.c`（單碼頂級網域）與任意超長輸入。可達性：僅 `allowUserRegistration=true` 時之公開註冊入口（關閉時於入口即回 `userRegistrationNotAllowed`）；請求大小上限當時為通訊層之 100 MB 預設（本套件未覆寫；晚於 1.1.129 之版本改為 20 MB，見上〈Request body limit of the data channel〉），故單一請求即可達到分鐘級阻塞。本版起 email 格式一律經 wsemi `isEmail`（全長 ≤254、`@` 之前 ≤64、dot-atom、至少一層主機名標籤加 2 碼以上頂級網域，對任意長度輸入皆為線性時間）：
 
 - **收緊（原放行、現回 `userRegistrationEmailFormatInvalid`）**：`a@b..c`、`a@b..com`、`a@b.c`、`a@.example.com`、`a@-b.example.com`、`@` 之前首尾或連續之 `.`、`@` 之前超過 64 字、全長超過 254 字、含控制字元、`a@1.2.3.4`（IP 位址）。含 `<`、`>`、`"` 之輸入且全長 ≤254 者（如 `<x>@example.com`）維持回 `htmlMarkupNotAllowed`（ADR-081，與 account／name 同一個鍵，不因改用 `isEmail` 而改變回應鍵）。
 - **對使用端之影響**：一般 email 不受影響；修前以上述畸形格式註冊成功之帳號不受追溯（既有資料不動），僅其新註冊被拒。

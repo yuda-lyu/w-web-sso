@@ -80,6 +80,16 @@ async function mkEnv({ webName, verifyBaseUrl, userExt = {}, policy = passwordPo
             resetPwEmTitle: 'Reset',
             resetPwEmContent: 'S[{sender}]N[{name}]A[{account}]P[{newPassword}]P2[{newPassword}]',
         },
+        cht: {
+            webName: '站台',
+            chpwEmTitle: '已變更',
+            chpwEmContent: '中文[{sender}]名[{name}]',
+        },
+        jpn: { //部署方經設定另給之第三語系(內文只支援 eng 與 cht)
+            webName: 'Site-J',
+            chpwEmTitle: 'Title-J',
+            chpwEmContent: 'J[{sender}]',
+        },
     }
     let over = { srLog, srEmail, kpLang, passwordPolicy: policy }
     if (verifyBaseUrl !== undefined) {
@@ -192,6 +202,20 @@ describe('信件內文之置換值代入 (renderEmailText)', function() {
         assert.ok(/^[#%]{12}$/.test(m[1]), env.mails[0].content)
         assert.strictEqual(env.mails[0].content, `S[站台 Site]N[王小明 [A]{B}]A[ac.1]P[${m[1]}]P2[${m[1]}]`)
         assert.ok(verifyPassword(m[1], env.users.get('u-z').password, SALT))
+    })
+
+    it('ER-07 內文語系: cht 得中文內文、eng 得英文內文; 字典另有之其他語系以英文內文寄出', async function() {
+        let kp = {}
+        for (let lang of ['cht', 'eng', 'jpn']) {
+            let env = await mkEnv({ webName: 'Site', userExt: { name: 'Amy' } })
+            await env.p.checkTokenAndChangePassword('tk-z1', lang, PW_INIT, 'New@5678')
+            kp[lang] = env.mails.map((m) => m.content)
+        }
+        assert.deepStrictEqual(kp, {
+            cht: ['中文[站台]名[Amy]'],
+            eng: ['S[Site]N[Amy]N2[Amy]'],
+            jpn: ['S[Site-J]N[Amy]N2[Amy]'],
+        })
     })
 
 })

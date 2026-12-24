@@ -68,6 +68,7 @@ describe('外部查詢 helper — getUserByToken / getUsersByToken / getUserByUs
     this.timeout(60000)
 
     before(async function() {
+        this.timeout(180000)
         await startServersOnce()
         await resetToBaseSeed()
     })

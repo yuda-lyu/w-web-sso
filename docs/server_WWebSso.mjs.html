@@ -29,7 +29,7 @@
 <nav >
     
     
-    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="WWebSso.html">WWebSso</a></li></ul><h3>Global</h3><ul><li><a href="global.html#calcUsageSummary">calcUsageSummary</a></li><li><a href="global.html#convertUser">convertUser</a></li><li><a href="global.html#createLockSave">createLockSave</a></li><li><a href="global.html#createTokenLookup">createTokenLookup</a></li><li><a href="global.html#fetchSsoMsg">fetchSsoMsg</a></li><li><a href="global.html#getFreqVal">getFreqVal</a></li><li><a href="global.html#getIgnoredOrmKeys">getIgnoredOrmKeys</a></li><li><a href="global.html#groupFreq">groupFreq</a></li><li><a href="global.html#guardOrm">guardOrm</a></li><li><a href="global.html#httpGetJson">httpGetJson</a></li><li><a href="global.html#mergeOpt">mergeOpt</a></li><li><a href="global.html#ormWrite">ormWrite</a></li><li><a href="global.html#parseTimeLength">parseTimeLength</a></li><li><a href="global.html#readOpt">readOpt</a></li><li><a href="global.html#resolveShellWorker">resolveShellWorker</a></li><li><a href="global.html#submitGuard">submitGuard</a></li><li><a href="global.html#sumFreqVal">sumFreqVal</a></li><li><a href="global.html#wrapTimer">wrapTimer</a></li></ul>
+    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="WWebSso.html">WWebSso</a></li></ul><h3>Global</h3><ul><li><a href="global.html#calcUsageSummary">calcUsageSummary</a></li><li><a href="global.html#convertUser">convertUser</a></li><li><a href="global.html#createBatchSelect">createBatchSelect</a></li><li><a href="global.html#createLockSave">createLockSave</a></li><li><a href="global.html#createRouteWrap">createRouteWrap</a></li><li><a href="global.html#createTokenLookup">createTokenLookup</a></li><li><a href="global.html#fetchSsoMsg">fetchSsoMsg</a></li><li><a href="global.html#getFreqVal">getFreqVal</a></li><li><a href="global.html#getIgnoredOrmKeys">getIgnoredOrmKeys</a></li><li><a href="global.html#groupFreq">groupFreq</a></li><li><a href="global.html#guardOrm">guardOrm</a></li><li><a href="global.html#httpGetJson">httpGetJson</a></li><li><a href="global.html#mergeOpt">mergeOpt</a></li><li><a href="global.html#ormWrite">ormWrite</a></li><li><a href="global.html#parseTimeLength">parseTimeLength</a></li><li><a href="global.html#readOpt">readOpt</a></li><li><a href="global.html#resolveShellWorker">resolveShellWorker</a></li><li><a href="global.html#submitGuard">submitGuard</a></li><li><a href="global.html#sumFreqVal">sumFreqVal</a></li><li><a href="global.html#wrapTimer">wrapTimer</a></li></ul>
     
 </nav>
 
@@ -47,6 +47,7 @@
         <article>
             <pre class="prettyprint source linenums"><code>import path from 'path'
 import fs from 'fs'
+import { isIP } from 'net'
 import get from 'lodash-es/get.js'
 import size from 'lodash-es/size.js'
 import every from 'lodash-es/every.js'
@@ -57,13 +58,11 @@ import ispint from 'wsemi/src/ispint.mjs'
 import isearr from 'wsemi/src/isearr.mjs'
 import isarr from 'wsemi/src/isarr.mjs'
 import isbol from 'wsemi/src/isbol.mjs'
-import isErr from 'wsemi/src/isErr.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
 import cint from 'wsemi/src/cint.mjs'
 import strleft from 'wsemi/src/strleft.mjs'
 import strright from 'wsemi/src/strright.mjs'
 import strdelright from 'wsemi/src/strdelright.mjs'
-import pm2resolve from 'wsemi/src/pm2resolve.mjs'
 import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
 import fsIsFile from 'wsemi/src/fsIsFile.mjs'
 import replace from 'wsemi/src/replace.mjs'
@@ -84,6 +83,7 @@ import guardOrm from './guardOrm.mjs'
 import procCore, { timingSafePasswordEqual } from './procCore.mjs'
 import procLang from './procLang.mjs'
 import procProtect from './procProtect.mjs'
+import createRouteWrap from './routeWrap.mjs'
 import procStaInfor from './procStaInfor.mjs'
 import procSettings from './procSettings.mjs'
 import { readOpt } from './readOpt.mjs'
@@ -128,6 +128,8 @@ import { defaultPasswordPolicy } from './defaultPasswordPolicy.mjs'
  * @param {Number} [optExt.minForIpCallApi=10] 輸入限制IP最大調用API次數之判準時間，單位分鐘(min)，值域同minExpired，預設10
  * @param {Integer} [optExt.numForIpCallApi=10000] 輸入限制IP最大調用API之次數整數，值域同numForAccountLoginFailed，預設10000
  * @param {Number} [optExt.minBlockForIpCallApi=30] 輸入限制IP最大調用API次數之觸發後封鎖時間，單位分鐘(min)，值域同minExpired，預設30
+ * @param {Array} [optExt.ipsTrusted=[]] 輸入受信任之來源IP陣列，元素須為IPv4或IPv6位址字串(不收CIDR、主機名稱與帶port者)，列入者之請求不計入IP調用次數、不會被自動封鎖、亦不受IP封鎖檢查(含後台IP清單所設之封鎖)，且不自動登錄於IP清單。IP封鎖及於資料通道與HTTP路由，下游系統之後端以同一IP代其全部使用者查驗權杖，該IP(或與其同一主機、同一對外出口之IP)被封鎖時下游之權杖查驗會一併被拒，故應將下游系統後端之IP列入。給了而非陣列或含無效IP者啟動時拋錯'invalid opt.ipsTrusted: must be an array of IPv4 or IPv6 addresses'，預設[]
+ * @param {Integer} [optExt.sizeMsg=20971520] 輸入資料通道單次請求本體大小上限整數，單位為Byte，預設20*1024*1024(20 MB)。適用於資料通道除切片上傳外之各API，不影響以GET呼叫之/api/*路由；超過者回應HTTP 413且不執行。後台清單存檔為一次送出整張清單，使用者或權杖數量多者須依清單大小調高(例如實測10,000名使用者且說明與導向網址皆長者約9.85 MB)。須為1至9007199254740991之整數，不收數字字串，給了而無效啟動時拋錯'invalid opt.sizeMsg: must be a positive integer'，預設20971520
  * @param {String} [optExt.userLogo=''] 輸入使用者logo字串，採base64格式，預設''
  * @param {String} [optExt.subfolder=''] 輸入站台所在子目錄字串，提供站台位於內網採反向代理進行服務時，故需支援位於子目錄情形，預設''
  * @param {String} [optExt.mappingBy='email'] 輸入外部系統識別使用者token後所提供之資料物件，與權限系統之使用者資料物件，兩者間查找之對應欄位，可選'id'、'email'、'name'，預設'email'
@@ -236,6 +238,13 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
 
     //minBlockForIpCallApi, 限制IP最大調用API次數之觸發後封鎖時間(分鐘)
     let minBlockForIpCallApi = rd.strictNum('minBlockForIpCallApi', 30, specMin, descMin)
+
+    //ipsTrusted, 受信任之來源 IP(不計次、不被自動封鎖、不受封鎖檢查), 安全相關鍵(K3 例外): 給了而含無效 IP 即拋錯, 不略過該項(略過則部署方以為已列入而仍會被封鎖);
+    //逐項須為字串(net.isIP 會把其他型別轉字串後判斷), 不收 CIDR、主機名稱與帶 port 者; 取副本使檢測之值即使用之值(K4)
+    let ipsTrusted = [...rd.strict('ipsTrusted', [], (v) => isarr(v) &amp;&amp; every(v, (ip) => isestr(ip) &amp;&amp; isIP(ip) !== 0), 'an array of IPv4 or IPv6 addresses')]
+
+    //sizeMsg, 資料通道單次請求本體大小上限(Byte), 安全相關鍵(K3 例外): 通訊層對無效值靜默改用其預設 100 MB, 故於此先擋; 只收原始整數(不收數字字串, 如 '20mb' 或漏寫單位者一律由訊息指出), 上界為安全整數(通訊層之可接受範圍)
+    let sizeMsg = rd.strict('sizeMsg', 20 * 1024 * 1024, (v) => Number.isSafeInteger(v) &amp;&amp; v > 0, 'a positive integer')
 
     //srLog, 提前初始化(僅依賴opt之logFd/logInterval), 使後續啟動期訊息可雙寫入log
     let srLog = srLogInit(opt)
@@ -613,6 +622,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
         minForIpCallApi,
         numForIpCallApi,
         minBlockForIpCallApi,
+        ipsTrusted,
     })
     //D43: 統計子系統(staLogs worker)之 log 掃描目錄須承接設定值, 不可硬讀預設 './logs'(與 srLog 實際寫入位置不一致)
     let logFd = rd('logFd', '', isstr, 'a string', `''`)
@@ -670,6 +680,69 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
         console.log(`can not generate ${fnEntryOut}`)
     }
 
+    //getConnIp, 取 socket 真實連線位址 (不讀 x-forwarded-for, 該 header 可偽造會繞過本機限制), 僅供維運路由比對其白名單
+    let getConnIp = (req) => {
+        let realIp = get(req, 'info.remoteAddress', '')
+        if (!isestr(realIp)) {
+            realIp = get(req, 'socket.remoteAddress', '')
+        }
+        if (!isestr(realIp)) {
+            realIp = get(req, 'connection.remoteAddress', '')
+        }
+        return realIp
+    }
+
+    //route, HTTP 路由之共用包裝: 封鎖檢查 → 執行 → 計次(查得權杖者) → 失敗收斂 (R-ROUTE-01, ADR-113); 新增路由一律經此, 不自行處理封鎖、計次與錯誤
+    let route = createRouteWrap({
+        srLog,
+        keysLang: [...kpLangKeys],
+        getIpByHeaders: pp.getIpByHeaders,
+        getBlockedByConnIp: pp.getBlockedByConnIp,
+        callApiByToken: pp.callApiByToken,
+    })
+
+    //routeClean, 維運路由(清空行程內之計數): 以連線位址白名單與識別 token 自守, 故豁免封鎖檢查; 不查權杖列故不計次.
+    //只清空行程內之計數, 不解除既有封鎖(timeBlocked): 解除誤封須先呼叫本路由清計數, 再由後台清空該列之 timeBlocked 或等其到期(IP 只清 timeBlocked 而計數仍超限者, 計時器 2 秒內會再次封鎖)
+    //isTokenSet 為 settings 是否已設定識別 token, isToken 為請求所附者是否相符(由各路由以 timingSafePasswordEqual 比對自己之設定值), clean 收到通過檢查之連線位址
+    let routeClean = (name, { ips, isTokenSet, isToken, clean }) => {
+        let msgSetting = `invalid ${name}ForToken`
+        let msgToken = `${name} invalid token`
+        let msgIp = `${name} only allowed from ${name}ForIps, got realIp`
+
+        let core = async (req) => {
+
+            //token
+            let token = get(req, 'query.token', '')
+            // console.log('token', token)
+
+            //check, settings 未設定識別 token 者一律拒絕
+            if (isTokenSet !== true) {
+                return Promise.reject(msgSetting)
+            }
+
+            //check, 比對識別 token
+            if (isToken(token) !== true) { //常數時間比對(兩者皆須為字串, 否則視為不符), 避免以回應時間逐字猜出識別 token
+                return Promise.reject(msgToken)
+            }
+
+            //check, 僅放行白名單內之連入 IP (供 e2e 防禦性清理行程內計數使用), 其餘一律拒絕
+            let realIp = getConnIp(req)
+            if (!ips.includes(realIp)) {
+                return Promise.reject(`${msgIp}[${realIp}]`)
+            }
+
+            //clean
+            await clean(realIp)
+
+            return true
+        }
+
+        return route(name, core, {
+            exemptBlock: true,
+            isKnown: (msg) => msg === msgSetting || msg === msgToken || msg.startsWith(`${msgIp}[`),
+        })
+    }
+
     //apis
     let apis = [
 
@@ -679,427 +752,167 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
         //     path: '/api/getUserByToken', //未登入主頁時需先檢測token, getUserByToken為w-ui-loginout預設值, 若要更改兩邊須同時修改
         // },
 
-        {
-            method: 'GET',
-            path: '/api/cleanKpIpCallApi',
-            handler: async function (req, res) {
-                // console.log('cleanKpIpCallApi', req)
+        //cleanKpIpCallApi, 清空 server in-memory 的 kpIpCallApi (所有 IP 的調用 API 計數)
+        routeClean('cleanKpIpCallApi', {
+            ips: cleanKpIpCallApiForIps,
+            isTokenSet: isestr(cleanKpIpCallApiForToken),
+            isToken: (token) => timingSafePasswordEqual(token, cleanKpIpCallApiForToken),
+            clean: async (realIp) => {
 
-                async function core() {
+                //info
+                srLog.info({ event: 'api/cleanKpIpCallApi', realIp })
 
-                    //token
-                    let token = get(req, 'query.token', '')
-                    // console.log('token', token)
-
-                    //比對 token 是否為 settings 的 cleanKpIpCallApiForToken, 未設定或不符一律拒絕
-                    if (!isestr(cleanKpIpCallApiForToken)) {
-                        return Promise.reject(`invalid cleanKpIpCallApiForToken`)
-                    }
-
-                    //比對 token 是否為 settings 的 cleanKpIpCallApiForToken, 未設定或不符一律拒絕
-                    if (!timingSafePasswordEqual(token, cleanKpIpCallApiForToken)) { //常數時間比對(兩者皆須為字串, 否則視為不符), 避免以回應時間逐字猜出識別 token
-                        return Promise.reject(`cleanKpIpCallApi invalid token`)
-                    }
-
-                    //檢測ip須為 127.0.0.1 或 localhost
-                    //realIp, 取 socket 真實連線位址 (不讀 x-forwarded-for, 該 header 可偽造會繞過本機限制)
-                    let realIp = get(req, 'info.remoteAddress', '')
-                    if (!isestr(realIp)) {
-                        realIp = get(req, 'socket.remoteAddress', '')
-                    }
-                    if (!isestr(realIp)) {
-                        realIp = get(req, 'connection.remoteAddress', '')
-                    }
-
-                    //僅放行 settings 的 cleanKpIpCallApiForIps 白名單內之連入 IP (供 e2e 防禦性清理 in-memory IP 計數器使用), 其餘一律拒絕
-                    if (!cleanKpIpCallApiForIps.includes(realIp)) {
-                        return Promise.reject(`cleanKpIpCallApi only allowed from cleanKpIpCallApiForIps, got realIp[${realIp}]`)
-                    }
-
-                    //info
-                    srLog.info({ event: 'api/cleanKpIpCallApi', realIp })
-
-                    //cleanKpIpCallApi, 清空 server in-memory 的 kpIpCallApi (所有 IP 的調用 API 計數)
-                    await pp.cleanKpIpCallApi()
-
-                    return true
-                }
-
-                //pm2resolve core
-                let r = await pm2resolve(core)()
-                let keyLog = r.state === 'error' ? logResKey(r.msg) : '' //log 之 key 取自 reject 原值(轉為 .message 之前): 字串須為結果 key 之形狀才照記, 其餘字串、Error 與非字串只寫摘要不寫原文(D6)
-                if (isErr(r.msg)) {
-                    r.msg = r.msg.message
-                }
-                if (r.state === 'error') {
-                    srLog.error({ event: 'api-error', key: keyLog }) //原則3: 後端錯誤 log error key
-                }
-                // console.log('cleanKpIpCallApi', r)
-
-                return r
+                //cleanKpIpCallApi
+                await pp.cleanKpIpCallApi()
             },
-        },
+        }),
 
-        {
-            method: 'GET',
-            path: '/api/cleanKpAccountLoginFailed',
-            handler: async function (req, res) {
-                // console.log('cleanKpAccountLoginFailed', req)
+        //cleanKpAccountLoginFailed, 清空 server in-memory 的 kpAccountLoginFailed (所有帳號的登入失敗計數)
+        routeClean('cleanKpAccountLoginFailed', {
+            ips: cleanKpAccountLoginFailedForIps,
+            isTokenSet: isestr(cleanKpAccountLoginFailedForToken),
+            isToken: (token) => timingSafePasswordEqual(token, cleanKpAccountLoginFailedForToken),
+            clean: async (realIp) => {
 
-                async function core() {
+                //info
+                srLog.info({ event: 'api/cleanKpAccountLoginFailed', realIp })
 
-                    //token
-                    let token = get(req, 'query.token', '')
-                    // console.log('token', token)
-
-                    //比對 token 是否為 settings 的 cleanKpAccountLoginFailedForToken, 未設定或不符一律拒絕
-                    if (!isestr(cleanKpAccountLoginFailedForToken)) {
-                        return Promise.reject(`invalid cleanKpAccountLoginFailedForToken`)
-                    }
-
-                    //比對 token 是否為 settings 的 cleanKpAccountLoginFailedForToken, 未設定或不符一律拒絕
-                    if (!timingSafePasswordEqual(token, cleanKpAccountLoginFailedForToken)) { //常數時間比對(同上)
-                        return Promise.reject(`cleanKpAccountLoginFailed invalid token`)
-                    }
-
-                    //檢測ip須為 127.0.0.1 或 localhost
-                    //realIp, 取 socket 真實連線位址 (不讀 x-forwarded-for, 該 header 可偽造會繞過本機限制)
-                    let realIp = get(req, 'info.remoteAddress', '')
-                    if (!isestr(realIp)) {
-                        realIp = get(req, 'socket.remoteAddress', '')
-                    }
-                    if (!isestr(realIp)) {
-                        realIp = get(req, 'connection.remoteAddress', '')
-                    }
-
-                    //僅放行 settings 的 cleanKpAccountLoginFailedForIps 白名單內之連入 IP (供 e2e 防禦性清理 in-memory 失敗計數器使用), 其餘一律拒絕
-                    if (!cleanKpAccountLoginFailedForIps.includes(realIp)) {
-                        return Promise.reject(`cleanKpAccountLoginFailed only allowed from cleanKpAccountLoginFailedForIps, got realIp[${realIp}]`)
-                    }
-
-                    //info
-                    srLog.info({ event: 'api/cleanKpAccountLoginFailed', realIp })
-
-                    //cleanKpAccountLoginFailed, 清空 server in-memory 的 kpAccountLoginFailed (所有帳號的登入失敗計數)
-                    await pp.cleanKpAccountLoginFailed()
-
-                    return true
-                }
-
-                //pm2resolve core
-                let r = await pm2resolve(core)()
-                let keyLog = r.state === 'error' ? logResKey(r.msg) : '' //log 之 key 取自 reject 原值(轉為 .message 之前): 字串須為結果 key 之形狀才照記, 其餘字串、Error 與非字串只寫摘要不寫原文(D6)
-                if (isErr(r.msg)) {
-                    r.msg = r.msg.message
-                }
-                if (r.state === 'error') {
-                    srLog.error({ event: 'api-error', key: keyLog }) //原則3: 後端錯誤 log error key
-                }
-                // console.log('cleanKpAccountLoginFailed', r)
-
-                return r
+                //cleanKpAccountLoginFailed
+                await pp.cleanKpAccountLoginFailed()
             },
-        },
-
-        {
-            method: 'GET',
-            path: '/api/logoutSsoUser',
-            handler: async function (req, res) {
-                // console.log('logoutSsoUser', req)
-
-                async function core() {
-
-                    //token
-                    let token = get(req, 'query.token', '')
-                    // console.log('token', token)
-
-                    //info
-                    srLog.info({ event: 'api/logoutSsoUser', token: maskDiagToken(token) })
-
-                    //logoutByToken
-                    let b = await p.logoutByToken(token)
-                    // console.log('b', b)
-
-                    return b
-                }
-
-                //pm2resolve core
-                let r = await pm2resolve(core)()
-                let keyLog = r.state === 'error' ? logResKey(r.msg) : '' //log 之 key 取自 reject 原值(轉為 .message 之前): 字串須為結果 key 之形狀才照記, 其餘字串、Error 與非字串只寫摘要不寫原文(D6)
-                if (isErr(r.msg)) {
-                    r.msg = r.msg.message
-                }
-                if (r.state === 'error') {
-                    srLog.error({ event: 'api-error', key: keyLog }) //原則3: 後端錯誤 log error key
-                }
-                // console.log('logoutSsoUser', r)
-
-                return r
-            },
-        },
-
-        {
-            method: 'GET',
-            path: '/api/checkToken',
-            handler: async function (req, res) {
-                // console.log('checkToken', req)
-
-                async function core() {
-
-                    //token
-                    let token = get(req, 'query.token', '')
-                    // console.log('token', token)
-
-                    //info
-                    srLog.info({ event: 'api/checkToken', token: maskDiagToken(token) })
-
-                    //callApiByToken
-                    pp.callApiByToken(token)
-
-                    //checkToken
-                    let b = await p.checkToken(token)
-                    // console.log('b', b)
-
-                    return b
-                }
-
-                //pm2resolve core
-                let r = await pm2resolve(core)()
-                let keyLog = r.state === 'error' ? logResKey(r.msg) : '' //log 之 key 取自 reject 原值(轉為 .message 之前): 字串須為結果 key 之形狀才照記, 其餘字串、Error 與非字串只寫摘要不寫原文(D6)
-                if (isErr(r.msg)) {
-                    r.msg = r.msg.message
-                }
-                if (r.state === 'error') {
-                    srLog.error({ event: 'api-error', key: keyLog }) //原則3: 後端錯誤 log error key
-                }
-                // console.log('checkToken', r)
-
-                return r
-            },
-        },
-
-        {
-            method: 'GET',
-            path: '/api/refreshToken',
-            handler: async function (req, res) {
-                // console.log('refreshToken', req)
-
-                async function core() {
-
-                    //token
-                    let token = get(req, 'query.token', '')
-                    // console.log('token', token)
-
-                    //info
-                    srLog.info({ event: 'api/refreshToken', token: maskDiagToken(token) })
-
-                    //callApiByToken
-                    pp.callApiByToken(token)
-
-                    //refreshToken
-                    let b = await p.refreshToken(token)
-                    // console.log('b', b)
-
-                    return b
-                }
-
-                //pm2resolve core
-                let r = await pm2resolve(core)()
-                let keyLog = r.state === 'error' ? logResKey(r.msg) : '' //log 之 key 取自 reject 原值(轉為 .message 之前): 字串須為結果 key 之形狀才照記, 其餘字串、Error 與非字串只寫摘要不寫原文(D6)
-                if (isErr(r.msg)) {
-                    r.msg = r.msg.message
-                }
-                if (r.state === 'error') {
-                    srLog.error({ event: 'api-error', key: keyLog }) //原則3: 後端錯誤 log error key
-                }
-                // console.log('refreshToken', r)
-
-                return r
-            },
-        },
-
-        {
-            method: 'GET',
-            path: '/api/logoutByToken',
-            handler: async function (req, res) {
-                // console.log('logoutByToken', req)
-
-                async function core() {
-
-                    //token
-                    let token = get(req, 'query.token', '')
-                    // console.log('token', token)
-
-                    //info
-                    srLog.info({ event: 'api/logoutByToken', token: maskDiagToken(token) })
-
-                    //callApiByToken
-                    pp.callApiByToken(token)
-
-                    //logoutByToken
-                    let b = await p.logoutByToken(token)
-                    // console.log('b', b)
-
-                    return b
-                }
-
-                //pm2resolve core
-                let r = await pm2resolve(core)()
-                let keyLog = r.state === 'error' ? logResKey(r.msg) : '' //log 之 key 取自 reject 原值(轉為 .message 之前): 字串須為結果 key 之形狀才照記, 其餘字串、Error 與非字串只寫摘要不寫原文(D6)
-                if (isErr(r.msg)) {
-                    r.msg = r.msg.message
-                }
-                if (r.state === 'error') {
-                    srLog.error({ event: 'api-error', key: keyLog }) //原則3: 後端錯誤 log error key
-                }
-                // console.log('logoutByToken', r)
-
-                return r
-            },
-        },
-
-        {
-            method: 'GET',
-            path: '/api/getSsoUsersList',
-            handler: async function (req, res) {
-                // console.log('getSsoUsersList', req)
-
-                async function core() {
-
-                    //token
-                    let token = get(req, 'query.token', '')
-                    // console.log('token', token)
-
-                    //info
-                    srLog.info({ event: 'api/getSsoUsersList', token: maskDiagToken(token) })
-
-                    //callApiByToken
-                    pp.callApiByToken(token)
-
-                    //getSsoUsersList: 收緊為 admin-only (對齊 ADR-004 同款 IDOR 收緊 + 下方 kpfun 版本帶 funCheckAdmin).
-                    //app token (isApp='y') 不執行 fun, 改依 perm 判斷 (ADR-069); readUsers 為基本權限, 系統介接不影響.
-                    let us = await p.checkTokenAndGetUsersList(token, { fun: funCheckAdmin, perm: 'readUsers' })
-                    // console.log('us', us)
-
-                    //對外介接契約不輸出憑證欄(ADR-068): 介接端常以本清單同步使用者, 憑證會擴散至其資料庫與 log;
-                    //只在對外路由剝除(後台 kpfun getUsersList 同樣不回傳 tokenVerify, T3; 存檔時伺服器專有欄位取庫內值, 不再依賴前端整列存回)
-                    us = us.map(p.omitUserCredential)
-
-                    return us
-                }
-
-                //pm2resolve core
-                let r = await pm2resolve(core)()
-                let keyLog = r.state === 'error' ? logResKey(r.msg) : '' //log 之 key 取自 reject 原值(轉為 .message 之前): 字串須為結果 key 之形狀才照記, 其餘字串、Error 與非字串只寫摘要不寫原文(D6)
-                if (isErr(r.msg)) {
-                    r.msg = r.msg.message
-                }
-                if (r.state === 'error') {
-                    srLog.error({ event: 'api-error', key: keyLog }) //原則3: 後端錯誤 log error key
-                }
-                // console.log('getSsoUsersList', r)
-
-                return r
-            },
-        },
-
-        {
-            method: 'GET',
-            path: '/api/getSsoUserInfor',
-            handler: async function (req, res) {
-                // console.log('getSsoUserInfor', req)
-
-                async function core() {
-
-                    //token
-                    let token = get(req, 'query.token', '')
-                    // console.log('token', token)
-
-                    //key
-                    let key = get(req, 'query.key', '')
-                    // console.log('key', key)
-
-                    //value
-                    let value = get(req, 'query.value', '')
-                    // console.log('value', value)
-
-                    //check(入口一致性, 對齊 kpfun getUserInfor 之 guard)
-                    if (!_strictStr(token, key, value)) return Promise.reject('tokenExpired')
-
-                    //valueLog: id / account 為主鍵與帳號可原文(單行化、限長), email / name 為個資只記形狀, 其餘 key 之 value 可能即憑證(token / tokenVerify 等)經 maskDiagToken (D6, ADR-068 之 M 契約修正)
-                    let valueLog = maskKv(key, value)
-
-                    //info, 先於欄位名白名單 (R-QKEY-01: 白名單於 p.checkTokenAndGetUserInfor 內、checkToken 之後, 被拒之查詢仍留稽核紀錄且 value 已遮罩)
-                    srLog.info({ event: 'api/getSsoUserInfor', token: maskDiagToken(token), key: logText(key), value: valueLog })
-
-                    //callApiByToken
-                    pp.callApiByToken(token)
-
-                    //userTarget
-                    let userTarget = null
-                    if (key === 'token') {
-                        userTarget = await p.checkTokenAndGetUserByToken(token, value, { fun: funCheckAdmin, perm: 'readUsers' })
-                        // console.log('checkTokenAndGetUserByToken userTarget', userTarget)
-                    }
-                    else {
-                        userTarget = await p.checkTokenAndGetUserInfor(token, key, value, { fun: funCheckAdmin, perm: 'readUsers' })
-                        // console.log('checkTokenAndGetUserInfor userTarget', userTarget)
-                    }
-
-                    //check
-                    if (!iseobj(userTarget)) {
-                        // console.log('token', token)
-                        // console.log('key', key, 'value', value)
-                        console.log(`token does not have permission`)
-                        return Promise.reject('tokenNoPermission') //原則5: 外部 API 錯誤回乾淨 key
-                    }
-
-                    return userTarget
-                }
-
-                //pm2resolve core
-                let r = await pm2resolve(core)()
-                let keyLog = r.state === 'error' ? logResKey(r.msg) : '' //log 之 key 取自 reject 原值(轉為 .message 之前): 字串須為結果 key 之形狀才照記, 其餘字串、Error 與非字串只寫摘要不寫原文(D6)
-                if (isErr(r.msg)) {
-                    r.msg = r.msg.message
-                }
-                if (r.state === 'error') {
-                    srLog.error({ event: 'api-error', key: keyLog }) //原則3: 後端錯誤 log error key
-                }
-                // console.log('getSsoUserInfor', r)
-
-                return r
-            },
-        },
-
-        {
-            method: 'GET',
-            path: '/api/verifyEmail',
-            handler: async function (req, res) {
-
-                async function core() {
-
-                    //token
-                    let token = get(req, 'query.token', '')
-
-                    //info
-                    srLog.info({ event: 'api/verifyEmail', token: maskDiagToken(token) })
-
-                    //verifyEmail
-                    let r = await p.verifyEmail(token)
-
-                    return r
-                }
-
-                //pm2resolve core
-                let r = await pm2resolve(core)()
-                let keyLog = r.state === 'error' ? logResKey(r.msg) : '' //log 之 key 取自 reject 原值(轉為 .message 之前): 字串須為結果 key 之形狀才照記, 其餘字串、Error 與非字串只寫摘要不寫原文(D6)
-                if (isErr(r.msg)) {
-                    r.msg = r.msg.message
-                }
-                if (r.state === 'error') {
-                    srLog.error({ event: 'api-error', key: keyLog }) //原則3: 後端錯誤 log error key
-                }
+        }),
+
+        route('logoutSsoUser', async (req, { onToken }) => {
+
+            //token
+            let token = get(req, 'query.token', '')
+            // console.log('token', token)
+
+            //info
+            srLog.info({ event: 'api/logoutSsoUser', token: maskDiagToken(token) })
+
+            //logoutByToken
+            return await p.logoutByToken(token, { onToken })
+        }),
+
+        route('checkToken', async (req, { onToken }) => {
+
+            //token
+            let token = get(req, 'query.token', '')
+            // console.log('token', token)
+
+            //info
+            srLog.info({ event: 'api/checkToken', token: maskDiagToken(token) })
+
+            //checkToken
+            return await p.checkToken(token, { onToken })
+        }),
+
+        route('refreshToken', async (req, { onToken }) => {
+
+            //token
+            let token = get(req, 'query.token', '')
+            // console.log('token', token)
+
+            //info
+            srLog.info({ event: 'api/refreshToken', token: maskDiagToken(token) })
+
+            //refreshToken
+            return await p.refreshToken(token, { onToken })
+        }),
+
+        route('logoutByToken', async (req, { onToken }) => {
+
+            //token
+            let token = get(req, 'query.token', '')
+            // console.log('token', token)
+
+            //info
+            srLog.info({ event: 'api/logoutByToken', token: maskDiagToken(token) })
+
+            //logoutByToken
+            return await p.logoutByToken(token, { onToken })
+        }),
+
+        route('getSsoUsersList', async (req, { onToken }) => {
+
+            //token
+            let token = get(req, 'query.token', '')
+            // console.log('token', token)
+
+            //info
+            srLog.info({ event: 'api/getSsoUsersList', token: maskDiagToken(token) })
+
+            //getSsoUsersList: 收緊為 admin-only (對齊 ADR-004 同款 IDOR 收緊 + 下方 kpfun 版本帶 funCheckAdmin).
+            //app token (isApp='y') 不執行 fun, 改依 perm 判斷 (ADR-069); readUsers 為基本權限, 系統介接不影響.
+            let us = await p.checkTokenAndGetUsersList(token, { fun: funCheckAdmin, perm: 'readUsers', onToken })
+            // console.log('us', us)
+
+            //對外介接契約不輸出憑證欄(ADR-068): 介接端常以本清單同步使用者, 憑證會擴散至其資料庫與 log;
+            //只在對外路由剝除(後台 kpfun getUsersList 同樣不回傳 tokenVerify, T3; 存檔時伺服器專有欄位取庫內值, 不再依賴前端整列存回)
+            us = us.map(p.omitUserCredential)
+
+            return us
+        }),
+
+        route('getSsoUserInfor', async (req, { onToken }) => {
+
+            //token
+            let token = get(req, 'query.token', '')
+            // console.log('token', token)
+
+            //key
+            let key = get(req, 'query.key', '')
+            // console.log('key', key)
+
+            //value
+            let value = get(req, 'query.value', '')
+            // console.log('value', value)
+
+            //check(入口一致性, 對齊 kpfun getUserInfor 之 guard)
+            if (!_strictStr(token, key, value)) return Promise.reject('tokenExpired')
+
+            //valueLog: id / account 為主鍵與帳號可原文(單行化、限長), email / name 為個資只記形狀, 其餘 key 之 value 可能即憑證(token / tokenVerify 等)經 maskDiagToken (D6, ADR-068 之 M 契約修正)
+            let valueLog = maskKv(key, value)
+
+            //info, 先於欄位名白名單 (R-QKEY-01: 白名單於 p.checkTokenAndGetUserInfor 內、checkToken 之後, 被拒之查詢仍留稽核紀錄且 value 已遮罩)
+            srLog.info({ event: 'api/getSsoUserInfor', token: maskDiagToken(token), key: logText(key), value: valueLog })
+
+            //userTarget
+            let userTarget = null
+            if (key === 'token') {
+                userTarget = await p.checkTokenAndGetUserByToken(token, value, { fun: funCheckAdmin, perm: 'readUsers', onToken })
+                // console.log('checkTokenAndGetUserByToken userTarget', userTarget)
+            }
+            else {
+                userTarget = await p.checkTokenAndGetUserInfor(token, key, value, { fun: funCheckAdmin, perm: 'readUsers', onToken })
+                // console.log('checkTokenAndGetUserInfor userTarget', userTarget)
+            }
+
+            //check
+            if (!iseobj(userTarget)) {
+                // console.log('token', token)
+                // console.log('key', key, 'value', value)
+                console.log(`token does not have permission`)
+                return Promise.reject('tokenNoPermission') //原則5: 外部 API 錯誤回乾淨 key
+            }
+
+            return userTarget
+        }),
+
+        //verifyEmail, 其 token 為驗證信連結之代碼(users.tokenVerify), 非權杖, 無權杖列故不計次
+        route('verifyEmail', async (req) => {
+
+            //token
+            let token = get(req, 'query.token', '')
+
+            //info
+            srLog.info({ event: 'api/verifyEmail', token: maskDiagToken(token) })
+
+            //verifyEmail
+            return await p.verifyEmail(token)
+        }, {
+            render: (r, req, res) => {
 
                 //lang from query (依語系直接渲染結果頁，避免轉址回 SPA 後 lang 重置)
                 let lang = get(req, 'query.lang', '')
@@ -1108,13 +921,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
                 }
 
                 //pick message key
-                let msgKey
-                if (r.state === 'success') {
-                    msgKey = 'userRegistrationVerifySuccess'
-                }
-                else {
-                    msgKey = (r.msg &amp;&amp; typeof r.msg === 'string') ? r.msg : 'verifyEmailInvalidToken'
-                }
+                let msgKey = r.state === 'success' ? 'userRegistrationVerifySuccess' : r.msg
 
                 //render (verifyEmailResultContent 已於初始化解析: settings 直接提供優先, 否則模板檔)
                 let title = get(kpLang, `${lang}.webName`, '')
@@ -1126,7 +933,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
 
                 return res.response(html).type('text/html; charset=utf-8')
             },
-        },
+        }),
 
     ]
 
@@ -1137,6 +944,7 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
         apiName: 'api',
         apis,
         tokenType: 'Bearer',
+        sizeMsg, //資料通道單次請求本體上限, 超過者由通訊層回 413
         verifyConn: async ({ apiType, authorization, query, headers, req }) => {
             // console.log('headers', headers)
 
@@ -1156,18 +964,9 @@ function WWebSso(WOrm, url, db, pathSettings, optExt = {}) {
             //callApiByIp
             pp.callApiByIp(ip)
 
-            //getBlockedByIp
-            let b = true
-            await pp.getBlockedByIp(ip)
-                .then((res) => {
-                    // console.log('pp.getBlockedByIp(ip) then', res)
-                    b = res
-                })
-                .catch(() => {
-                    // console.log('pp.getBlockedByIp(ip) catch', err)
-                    b = true
-                })
-            // console.log('pp.getBlockedByIp(ip)', b)
+            //getBlockedByConnIp, 與 HTTP 路由為同一檢查 (R-IPBLOCK-01)
+            let b = await pp.getBlockedByConnIp(ip)
+            // console.log('pp.getBlockedByConnIp(ip)', b)
 
             //b改為代表通行(未封鎖)狀態
             b = !b
@@ -1503,7 +1302,7 @@ export default WWebSso
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Mon Dec 21 2026 19:30:08 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 24 2026 08:03:16 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

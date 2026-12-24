@@ -29,7 +29,7 @@
 <nav >
     
     
-    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="WWebSso.html">WWebSso</a></li></ul><h3>Global</h3><ul><li><a href="global.html#calcUsageSummary">calcUsageSummary</a></li><li><a href="global.html#convertUser">convertUser</a></li><li><a href="global.html#createLockSave">createLockSave</a></li><li><a href="global.html#createTokenLookup">createTokenLookup</a></li><li><a href="global.html#fetchSsoMsg">fetchSsoMsg</a></li><li><a href="global.html#getFreqVal">getFreqVal</a></li><li><a href="global.html#getIgnoredOrmKeys">getIgnoredOrmKeys</a></li><li><a href="global.html#groupFreq">groupFreq</a></li><li><a href="global.html#guardOrm">guardOrm</a></li><li><a href="global.html#httpGetJson">httpGetJson</a></li><li><a href="global.html#mergeOpt">mergeOpt</a></li><li><a href="global.html#ormWrite">ormWrite</a></li><li><a href="global.html#parseTimeLength">parseTimeLength</a></li><li><a href="global.html#readOpt">readOpt</a></li><li><a href="global.html#resolveShellWorker">resolveShellWorker</a></li><li><a href="global.html#submitGuard">submitGuard</a></li><li><a href="global.html#sumFreqVal">sumFreqVal</a></li><li><a href="global.html#wrapTimer">wrapTimer</a></li></ul>
+    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="WWebSso.html">WWebSso</a></li></ul><h3>Global</h3><ul><li><a href="global.html#calcUsageSummary">calcUsageSummary</a></li><li><a href="global.html#convertUser">convertUser</a></li><li><a href="global.html#createBatchSelect">createBatchSelect</a></li><li><a href="global.html#createLockSave">createLockSave</a></li><li><a href="global.html#createRouteWrap">createRouteWrap</a></li><li><a href="global.html#createTokenLookup">createTokenLookup</a></li><li><a href="global.html#fetchSsoMsg">fetchSsoMsg</a></li><li><a href="global.html#getFreqVal">getFreqVal</a></li><li><a href="global.html#getIgnoredOrmKeys">getIgnoredOrmKeys</a></li><li><a href="global.html#groupFreq">groupFreq</a></li><li><a href="global.html#guardOrm">guardOrm</a></li><li><a href="global.html#httpGetJson">httpGetJson</a></li><li><a href="global.html#mergeOpt">mergeOpt</a></li><li><a href="global.html#ormWrite">ormWrite</a></li><li><a href="global.html#parseTimeLength">parseTimeLength</a></li><li><a href="global.html#readOpt">readOpt</a></li><li><a href="global.html#resolveShellWorker">resolveShellWorker</a></li><li><a href="global.html#submitGuard">submitGuard</a></li><li><a href="global.html#sumFreqVal">sumFreqVal</a></li><li><a href="global.html#wrapTimer">wrapTimer</a></li></ul>
     
 </nav>
 
@@ -554,6 +554,200 @@ console.log(calcUsageSummary(freq, 'ip', ot('2026-10-20T10:30:00+08:00')))
 
     
 
+    <h4 class="name" id="createBatchSelect"><span class="type-signature"></span>createBatchSelect<span class="signature">(wo, key)</span><span class="type-signature"> &rarr; {function}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>合併「以單一欄位值查列」之全表讀取(R-SCAN-01, ADR-113)</p>
+<p>無次要索引之 ORM 其 select({ 欄位: 值 }) 為整張表讀取後比對; 查詢值來自請求且查無者不得快取(快取即可能漏掉其後才寫入之列), 故每個請求各讀一次整張表.
+本函數使同一時間至多一次讀取, 讀取期間到達之查詢併入下一次讀取, 一次讀取之結果供該批全部查詢比對:</p>
+<ul>
+<li>讀取恆於該批全部查詢到達之後才開始, 不使用到達之前已開始之讀取結果, 故查詢所得必含其發出之前已寫入完成之列(含他程序之寫入), 不留任何快取</li>
+<li>讀取於下一輪事件迴圈(setImmediate)才開始: 資料庫之讀取可為同步執行(如 w-orm-lmdb), 於到達當下即讀則同一輪到達之各請求仍各讀一次而無從合併; 每輪至多一次讀取, 其餘工作得以穿插</li>
+<li>讀取失敗時該批全部查詢以同一錯誤 reject, 其後之查詢重新讀取</li>
+</ul>
+<p>對注入之 ORM 之要求與已知行為:</p>
+<ul>
+<li>select 須於有限時間內落定(resolve 或 reject). 本函數不設時限: 逾時後原讀取仍在進行, 另起讀取即破壞「同一時間至多一次」; 永不落定者, 其後同表之合併查詢一併等待. 逾時由 ORM 或資料庫驅動之連線設定負責</li>
+<li>同批有兩種以上之值時讀整張表(無條件之 select), 故有索引之資料庫於條件查詢並行時可能改讀整張表(本套件以 w-orm-lmdb 測試, 其他資料庫未測)</li>
+</ul></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="server_batchSelect.mjs.html">server/batchSelect.mjs</a>, <a href="server_batchSelect.mjs.html#line21">line 21</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>wo</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>輸入資料表之 ORM 物件, 須有 select</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>key</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>輸入查詢之欄位名</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>回傳 select(value), value 為字串, 回傳 Promise, resolve 為與 wo.select({ [key]: value }) 同形之列陣列(各查詢各得一份, 互不共用物件)</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">function</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
     <h4 class="name" id="createLockSave"><span class="type-signature"></span>createLockSave<span class="signature">(cst)</span><span class="type-signature"> &rarr; {function}</span></h4>
 
     
@@ -718,6 +912,318 @@ operatorId 可為操作者 id 或「操作者 id + 列識別」(只擋同一列�
 
     
 
+    <h4 class="name" id="createRouteWrap"><span class="type-signature"></span>createRouteWrap<span class="signature">(p)</span><span class="type-signature"> &rarr; {function}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>建立 HTTP 路由之共用包裝(R-ROUTE-01, ADR-113): /api/* 各路由一律由此產生, 次序固定為 封鎖檢查 → 執行 → 計次(查得權杖者) → 失敗收斂</p>
+<ul>
+<li>封鎖檢查: 來源 IP 之取得與封鎖判定與資料通道(verifyConn)為同一組函數; 封鎖中者不執行 core(不查權杖), 失敗值為 'ipBlocked'. 不對 IP 計次:
+下游系統之後端以同一個 IP 代全部使用者查驗權杖, 計次會把整個系統封鎖</li>
+<li>計次: core 查得呼叫者之權杖列時經 ctx.onToken 交出該列, 執行後(不論成敗)以列主鍵計次; 查無者不留任何紀錄(R-CNT-01)</li>
+<li>失敗收斂: reject 值(Error 取 message)為語系鍵、KEYS_FIXED 或該路由 isKnown 認定者原樣回傳, 其餘一律改回 'anUnexpectedErrorOccurred', 原文不外送;
+srLog 記 api-error: 已知失敗記其字串, 其餘只記類別摘要</li>
+</ul></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="server_routeWrap.mjs.html">server/routeWrap.mjs</a>, <a href="server_routeWrap.mjs.html#line44">line 44</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>p</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>輸入物件</p>
+                <h6>Properties</h6>
+                
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>srLog</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>輸入 srLog(須有 error 方法)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>keysLang</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Array</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>輸入語系鍵陣列</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>getIpByHeaders</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">function</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>輸入取來源 IP 之函數(req)=&gt;ip</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>getBlockedByConnIp</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">function</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>輸入封鎖檢查函數(ip)=&gt;Promise, resolve 為是否拒絕</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>callApiByToken</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">function</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>輸入權杖計次函數(權杖列主鍵)</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+            </td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>回傳 (name, core, opt)=&gt;hapi 路由物件: name 為路由名稱(路徑為 /api/{name}), core 為 async (req, ctx) 之執行函數,
+opt.exemptBlock 為 true 時不做封鎖檢查(僅限自有連線位址白名單之維運路由), opt.isKnown(msg) 認定該路由自有之固定拒絕訊息, opt.render(r, req, res) 將結果 { state, msg } 轉為回應(未給者以 JSON 回傳結果)</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">function</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
     <h4 class="name" id="createTokenLookup"><span class="type-signature"></span>createTokenLookup<span class="signature">(wo, maxSize<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Object}</span></h4>
 
     
@@ -732,6 +1238,7 @@ operatorId 可為操作者 id 或「操作者 id + 列識別」(只擋同一列�
 <p>記「權杖字串 → 列主鍵」之對照表: 命中者以 selectByPk 重讀該列, 並核對該列之權杖字串仍相符, 故回傳者恆為資料庫現值
 (登出、撤銷、封鎖、停用、改期限皆立即生效, 含他程序之寫入); 主鍵查無或字串已不符者移出對照表, 改走原查詢.
 只記「原查詢恰得 1 列」者: 查無與重複之字串每次都走原查詢, 由呼叫端照舊拒絕.
+走原查詢之字串經 createBatchSelect 合併: 同一時間至多一次整張表讀取, 讀取期間到達者併入下一次, 查無之權杖再多亦不各讀一次 (R-SCAN-01, ADR-113).
 ORM 未提供 selectByPk 者恆走原查詢.</p>
 <p>清單存檔可把一列之權杖字串改成與另一列相同(該清單為唯一能如此改字串之入口), 此後原查詢得 2 列而呼叫端應拒絕;
 存檔逐筆落地, 故寫入期間須以 hold() 停用對照表(hold 時清空; 其間每次走原查詢、不寫入對照表), 寫入結束(不論成敗)呼叫其回傳之函數釋放;
@@ -743,7 +1250,7 @@ ORM 未提供 selectByPk 者恆走原查詢.</p>
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="server_tokenLookup.mjs.html">server/tokenLookup.mjs</a>, <a href="server_tokenLookup.mjs.html#line26">line 26</a>
+        <a href="server_tokenLookup.mjs.html">server/tokenLookup.mjs</a>, <a href="server_tokenLookup.mjs.html#line28">line 28</a>
     </li></ul></dd>
     
 
@@ -4242,7 +4749,7 @@ why: 計時器之 async 回呼 reject 時無人接手, Node 預設即結束行�
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Mon Dec 21 2026 19:30:08 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 24 2026 08:03:16 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

@@ -975,8 +975,8 @@ describe('procProtect 封鎖寫入失敗 (ADR-080 決策 6)', function() {
             else {
                 env.users.fail.batch.add('save')
             }
-            await pp.callApiByToken('tk-z1')
-            await pp.callApiByToken('tk-z1')
+            await pp.callApiByToken('t-z1')
+            await pp.callApiByToken('t-z1')
             await timers[1]() //限制 token 最大調用 API 次數之 timer
             assert.strictEqual(env.users.get('u-z').timeBlocked, '', mode)
             //ADR-080 決策 6: 封鎖寫入失敗仍撤銷(fail closed); spec 流程_自動封鎖機制 E2E-005: 刪除該使用者所有 tokens 紀錄
@@ -991,8 +991,8 @@ describe('procProtect 封鎖寫入失敗 (ADR-080 決策 6)', function() {
         let env = await mkEnv()
         env.tokens.kp.set('t-z2', mkToken('t-z2', 'tk-z2', 'u-z'))
         let { pp, timers } = buildProtect(env.woItems, env.p, optProtect(env.srLog))
-        await pp.callApiByToken('tk-z1')
-        await pp.callApiByToken('tk-z1')
+        await pp.callApiByToken('t-z1')
+        await pp.callApiByToken('t-z1')
         await timers[1]()
         assert.ok(istimemsTZ(env.users.get('u-z').timeBlocked))
         //spec 流程_自動封鎖機制 E2E-005 / B14: 刪除該使用者所有 tokens 紀錄(與登入失敗封鎖 A29 同)

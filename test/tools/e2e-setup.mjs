@@ -75,11 +75,14 @@ let { genTempSettings: genTempSettingsInner, cleanupTempSettings } = createTempS
 //(少了它連結仍指向基準埠, 即他實例或無人之埠, e2e-login 之驗證信流程會連錯); siteUrl 為前端網址 (目前後端不讀取, 與 settings.json 同形保持一致).
 //主機維持 settings.json 原有之 localhost 形式. 未位移時不注入任何鍵: 臨時設定與導入前逐字相同.
 function genTempSettings(overrides = {}) {
-    let portOverrides = isPortShifted ? {
-        serverPort: resolveE2ePort(BACKEND_BASE_PORT),
-        verifyBaseUrl: `http://localhost:${resolveE2ePort(BACKEND_BASE_PORT)}`,
-        siteUrl: `http://localhost:${resolveE2ePort(FRONTEND_BASE_PORT)}`,
-    } : {}
+    let portOverrides = {}
+    if (isPortShifted) {
+        portOverrides = {
+            serverPort: resolveE2ePort(BACKEND_BASE_PORT),
+            verifyBaseUrl: `http://localhost:${resolveE2ePort(BACKEND_BASE_PORT)}`,
+            siteUrl: `http://localhost:${resolveE2ePort(FRONTEND_BASE_PORT)}`,
+        }
+    }
     return genTempSettingsInner({ ...portOverrides, ...overrides })
 }
 
@@ -112,7 +115,7 @@ let services = createServiceManager({
         {
             name: 'backend',
             port: BACKEND_BASE_PORT, //基準埠; 實際埠由 createServiceManager 經 resolveE2ePort 位移
-            readyTimeoutMs: 30000,
+            readyTimeoutMs: 90000, //就緒探測有回應即續行, 此值只是上限. 重啟耗時實測(2026-12-23, 各 6 次): 平時 3.8～5.6 秒、全機 CPU 100% 時 5.3～8.6 秒; 多套件並行測試時曾逾 30 秒(原上限), 故取其 3 倍
             spawn: ({ args, env }) => spawn('node', ['srv.mjs', ...argsOf(args)], { stdio: 'ignore', env, windowsHide: true }),
         },
         {
@@ -179,7 +182,8 @@ function checkDevServerTail(tail, port) {
 
 //就緒後核對自建 dev server 實際綁定之埠: mismatch 即拋錯 (為免打到別人的服務而中止, 重跑即重選埠); 逾時仍未見 Local 網址只警告 (輸出格式不明, 不誤殺)
 //逾時給 75 秒: 被搶走時就緒探測會立即被搶走者滿足, 而 vue-cli 首編完才印 Local 網址 (正常約 15～30 秒, 高負載更久); 時限過短會退化為警告而放行 (只在無法核對時才耗到逾時, 正常路徑一見 Local 即回).
-//上限需加上服務就緒等待 (readyTimeoutMs 90 秒) 仍小於各 e2e 檔 hook 之 180 秒, 否則 hook 先逾時使「只警告放行」之設計失效
+//startServersOnce 依序等後端就緒 (上限 90 秒)、前端就緒 (上限 90 秒)、核對實際埠 (上限 75 秒), 各檔呼叫它之 hook 時限為 180 秒以上:
+//  前兩者合計 105 秒內完成者, 核對逾時仍可走到「只警告放行」; 更慢者由 hook 先逾時而失敗 (不會誤放行)
 async function verifyDevServerPort({ verifyTimeoutMs = 75000 } = {}) {
     if (!ownDevServer || devServerVerified) {
         return
@@ -406,7 +410,44 @@ function backstageMenuBox() {
 }
 
 
+//提示浮窗 (wsemi domAlert, 容器 id 以 alt- 開頭) 約 4 秒後自動關閉; 機器忙時紅框定位加截圖會超過 4 秒, 拍到「紅框在、浮窗已關」之畫面 (2026-12-24 e2e-logout E2E-004-1 實際發生).
+//domAlert 以頁面之 Date.now 差值判斷是否到時 (wsemi src/domAlert.mjs addItem), 故於「浮窗已出現」之同一次判定內停住 Date.now (判定與停住之間無空檔), 執行 run (截圖) 後還原, 浮窗隨即照常關閉.
+//text: 其中一個浮窗須含之文字; count: 須同時顯示之浮窗數. run 結束時浮窗仍須在, 否則拋錯 (不讓已關閉之畫面進入比對或成為標準圖).
+async function withAlertHeld(page, { text, count = 1, timeout = 10000 }, run) {
+    let countAlerts = () => page.evaluate((s) => {
+        let els = Array.from(document.querySelectorAll('div[id^="alt-"]'))
+        return els.some((el) => (el.innerText || '').includes(s)) ? els.length : 0
+    }, text)
+    await page.waitForFunction(({ s, n }) => {
+        let els = Array.from(document.querySelectorAll('div[id^="alt-"]'))
+        if (els.length < n || !els.some((el) => (el.innerText || '').includes(s))) {
+            return false
+        }
+        let t = Date.now()
+        window.__alertHeldNow = Date.now
+        Date.now = () => t
+        return true
+    }, { s: text, n: count }, { timeout })
+    try {
+        let r = await run()
+        let n = await countAlerts()
+        if (n < count) {
+            throw new Error(`withAlertHeld: 截圖後提示浮窗「${text}」剩 ${n} 個, 應有 ${count} 個`)
+        }
+        return r
+    }
+    finally {
+        await page.evaluate(() => {
+            if (window.__alertHeldNow) {
+                Date.now = window.__alertHeldNow
+                delete window.__alertHeldNow
+            }
+        })
+    }
+}
+
+
 //typeIntoInput / typeIntoNthInput: Pattern D 真人輸入 (click → 驗焦點 → Backspace 清空 → insertText → 驗值, 重試 3 次), 對 Vue v-model 必用.
 //assertBaselineMatch: pixelmatch includeAA:false + threshold 0.1 + maxDiffPixels 100, fail 時三聯組存 ./testPending (永不覆蓋).
 //waitUntilExist: 偵測驅動等待 (預設 10000ms), 逾時 = 真實異常.
-export { portCompareBuf, PORTS_SHIFTED, trackDevServer, checkDevServerTail, verifyDevServerPort, startServersOnce, cleanup, launchBrowser, chromiumLaunchArgs, REGEN, captureStable, captureStableWithBox, composeBox, waitDrawerReady, assertBaselineMatch, baseUrl, apiUrl, maskRegions, overlayRegions, resetToBaseSeed, deleteNonBaseSeed, cleanKpIpCallApi, cleanKpAccountLoginFailed, genTempSettings, restartBackend, typeIntoInput, typeIntoNthInput, waitUntilExist, backstageMenuBox }
+export { portCompareBuf, PORTS_SHIFTED, trackDevServer, checkDevServerTail, verifyDevServerPort, startServersOnce, cleanup, launchBrowser, chromiumLaunchArgs, REGEN, captureStable, captureStableWithBox, composeBox, waitDrawerReady, assertBaselineMatch, baseUrl, apiUrl, maskRegions, overlayRegions, resetToBaseSeed, deleteNonBaseSeed, cleanKpIpCallApi, cleanKpAccountLoginFailed, genTempSettings, restartBackend, typeIntoInput, typeIntoNthInput, waitUntilExist, backstageMenuBox, withAlertHeld }

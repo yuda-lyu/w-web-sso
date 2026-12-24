@@ -81,27 +81,28 @@
 ### R-CNT-01: 以使用端字串為鍵之計數容器, 週期剪枝後窗內無紀錄之鍵須刪除(不留空陣列)(2026-10-20, 主控第 93 項)
 
 - **規則**:
-  1. 容器 `kpAccountLoginFailed`、`kpTokenCallApi`、`kpIpCallApi`(procProtect; 鍵為帳號 / 權杖 / 來源 IP, 使用端可植入互異字串)之剪枝, 一律經 `pruneKpKey(kp, key, times, timeStart)` 單一擁有: 窗內無紀錄 → `delete` 該鍵, 有 → 換成只含窗內紀錄之陣列; 回傳窗內紀錄. 三個剪枝計時器(`accountLoginFailedPrune`、`tokenCallApi`、`ipCallApi`)皆呼叫它, 不再各自 `kp[key] = recs`. 窗口起點含邊界: 恰在 `timeStart` 之紀錄保留(`>=`).
+  1. 容器 `kpAccountLoginFailed`、`kpTokenCallApi`、`kpIpCallApi`(procProtect; 鍵為使用者主鍵 / 權杖列主鍵 / 來源 IP; 2026-12-23 前前兩者為請求送來之帳號與權杖字串)之剪枝, 一律經 `pruneKpKey(kp, key, times, timeStart)` 單一擁有: 窗內無紀錄 → `delete` 該鍵, 有 → 換成只含窗內紀錄之陣列; 回傳窗內紀錄. 三個剪枝計時器(`accountLoginFailedPrune`、`tokenCallApi`、`ipCallApi`)皆呼叫它, 不再各自 `kp[key] = recs`. 窗口起點含邊界: 恰在 `timeStart` 之紀錄保留(`>=`).
   2. identity 守門: `kp[key]` 已不是計時器讀取時之陣列(`times`)者——計時器逐鍵 `await` 封鎖寫入之間, `cleanKpIpCallApi` / `cleanKpAccountLoginFailed` 可能已換掉整個容器、或該鍵已被重建 / 刪除——`pruneKpKey` 回 `null` 且不更動(不得以舊陣列覆蓋 / 刪除新紀錄), `tokenCallApi` / `ipCallApi` 計時器遇 `null` 略過該鍵(**不得以舊快照之紀錄作為封鎖依據**: 管理端清空計數後, 尚未處理的鍵不應再依清空前的紀錄被封鎖; 修改前會).
-  3. 登入成功清除該帳號之失敗紀錄改為 `delete kpAccountLoginFailed[account]`(原置為空陣列而留鍵至下一輪剪枝).
+  3. 登入成功清除該帳號之失敗紀錄改為 `delete kpAccountLoginFailed[accountId]`(原置為空陣列而留鍵至下一輪剪枝).
   4. 與 `ipDetectNew` 之關係: 偵測新 IP 取 `Object.keys(kpIpCallApi)` 對 `ips` 表登錄, 且於**讀完 `ips` 清單後才取鍵**(讀取等待期間已被剪枝刪鍵者不登錄、同期新出現者一併登錄; 修改前於讀取前取鍵). 已知限制: ①鍵於窗口(`minForIpCallApi`, 預設 10 分鐘)內無新請求即刪; 偵測每 2 秒, 窗內至少 N 輪, 故正常情況每個 IP 皆被登錄; 偵測**連續失敗超過整個窗口**(資料庫持續不可用逾 `minForIpCallApi` 分鐘, 失敗皆記 `timer-error`)時, 窗內僅請求過一次之 IP 不再補登, 該 IP 再次請求即重建鍵並登錄(修前鍵永久殘留故最終補登). ②取鍵之後到登錄完成之間(僅剩 `ips.insert` 一次寫入)已開始的輪次仍可能登錄當時存在之鍵——「窗口過後不再復活」指新輪次, 不保證在途輪次. ③系統管理者自 `ips` 表刪除某 IP 列後, 修前每 2 秒被偵測計時器重新登錄(鍵永久殘留); 修後窗口過後不再復活(窗內仍會, 與修前同).
   5. `pp.getKpKeyCounts()` 回三容器目前之鍵數(診斷用, `pp` 為套件內部物件非對外 API), 供測試與日後監控觀察鍵確實退場.
+  6. **鍵只能是已驗證之識別, 不得為請求送來之原字串**(2026-12-23 ss1529, ADR-113): 權杖次數於查得權杖列之後才計, 鍵為 `tokens.id`; 登入失敗次數於查得使用者之後才計, 鍵為 `users.id`; 查無者不建立任何鍵. 來源 IP 為唯一例外: 無更早之識別可用, 鍵限通過格式驗證者(R-IP-01), 且只由資料通道計次; 窗口內之鍵數以相異來源 IP 數為界, 其上限屬防火牆之責(同 C7).
 - **理由**: 修前 `tokenCallApi` / `ipCallApi` 之剪枝只換陣列、不刪鍵, 未登入請求每換一個權杖參數或標頭值就多一個永久殘留之空陣列鍵(長時間運行記憶體無上限成長, 且每 2 秒的剪枝與偵測計時器走訪全部鍵). `kpAccountLoginFailed` 原即由計時器刪鍵, 但成功登入後留空鍵至下一輪.
 - **盤點指令**: `git grep -n -E "(let|const)\s+\w+\s*=\s*(mkKp\(\)|new Map\(\)|new Set\(\)|Object\.create\(null\))" -- server`(逐筆判鍵是否使用端可決定、是否有退場); `git grep -n -E "kp(AccountLoginFailed|TokenCallApi|IpCallApi)\[[^\]]+\]\s*=" -- server`(賦值只應出現在建鍵 `[]` 與 `pruneKpKey`). 可執行版: `unit-countKeys` 之 `SITE-CNT-001`(剪枝計時器不直接賦值 `kp[key] = recs`、`pruneKpKey` 單一定義 3 處呼叫、三計時器呼叫點).
-- **站點全集(2026-10-20)**:
+- **站點全集(2026-10-20; C1、C2 於 2026-12-23 更新, 全表並依規則 6 重判)**:
 
 | # | 站點 | 鍵之來源 / 退場 | 判定 |
 |---|---|---|---|
-| C1 | `procProtect.mjs` `kpAccountLoginFailed`(`accountLoginFailedPrune`; 成功登入 `delete`) | 登入帳號; 窗內無紀錄即刪鍵(改經 `pruneKpKey`) | **已套** |
-| C2 | `procProtect.mjs` `kpTokenCallApi`(`tokenCallApi`) | 權杖字串; 修前只剪紀錄不刪鍵 | **已套** |
-| C3 | `procProtect.mjs` `kpIpCallApi`(`ipCallApi`) | 來源 IP; 修前只剪紀錄不刪鍵 | **已套** |
+| C1 | `procProtect.mjs` `kpAccountLoginFailed`(`accountLoginFailedPrune`; 成功登入 `delete`) | 使用者主鍵(2026-12-23 起; 原為登入帳號. 改前亦先查得使用者才計次, 故查無之帳號原即不累積, 本次改鍵使該性質不依賴查詢之寫法); 窗內無紀錄即刪鍵(改經 `pruneKpKey`) | **已套**(規則 6 已套) |
+| C2 | `procProtect.mjs` `kpTokenCallApi`(`tokenCallApi`) | 權杖列主鍵(2026-12-23 起; 原為請求送來之權杖字串且於查驗前計次, 查無者亦建鍵); 修前只剪紀錄不刪鍵 | **已套**(規則 6 已套) |
+| C3 | `procProtect.mjs` `kpIpCallApi`(`ipCallApi`) | 來源 IP(通過格式驗證); 修前只剪紀錄不刪鍵; 列於 `ipsTrusted` 者不建鍵 | **已套**(規則 6 之例外) |
 | C4 | `procCore.mjs` `lastResendTime` / `lastResetTime`(Map: 帳號 / 目標使用者 id → 時戳, 30 秒節流) | 僅於 `save` 成功後寫入, 鍵限既有使用者, 鍵集以使用者數為界、值為單一數字; 不隨請求值增生 | 刻意不套(列觀察: 條目不退場, 規模 ≤ 使用者數) |
 | C5 | `procCore.mjs` `kmx`(`pmKeyMutex`)、`cst`(`cacheSt`) | wsemi 實作: `pmKeyMutex` 於 `finally` 計數歸零即刪鍵(2026-10-20 讀 `node_modules/wsemi/src/pmKeyMutex.mjs`); `cacheSt.setWithFree` 於 fn 結束即釋放 | 刻意不套(套件自管) |
 | C6 | `staLogs/staLogsCore.mjs` `kpCache` / `kpInflight` | 鍵為 `fdLog` 絕對路徑與快取鍵(設定與視窗), 非使用端字串; `kpInflight` 於結束刪 | 刻意不套 |
 | C7 | `ips` 表(資料庫) | 合法格式之大量互異 IP 仍可使列數成長 | 刻意不套(屬 R-IP-01 規則 4 之自填範圍; 防火牆之責) |
 | C8 | 權杖容器無對應的 clean 端點(帳號、IP 容器有) | 外審 minimax 指出清理能力不對稱; 屬既有設計(清除端點供 e2e / 運維重置帳號與 IP 計數), 新增端點為另案 | 刻意不套(觀察) |
 
-- **測試**: `test/unit-countKeys.test.mjs`(CNT-001～011、SITE-CNT-001 共 12 案; 真實 `procProtect` 工廠 + 攔得之計時器回呼 + `withFakeClock` + `getKpKeyCounts`): CNT-001 權杖、CNT-002 IP 窗口過後鍵退場; CNT-003 同鍵新舊混合只留窗內; CNT-004 窗內全有者不動; CNT-005 原型鍵名與 `length` / `count` / 含 `.` 之鍵可退場; CNT-006 300 組互異權杖 / IP 過期後全數退場; CNT-007 identity 守門(計時器停在封鎖寫入時容器被換掉, 新紀錄不被舊陣列覆蓋); CNT-008 帳號容器鍵退場、成功登入即刪鍵、行為不變; CNT-009 容器被換掉後不以舊快照封鎖; CNT-010 窗口起點邊界(三容器恰在起點保留、早 1 ms 剔除); CNT-011 偵測新 IP 於讀取清單等待期間之鍵變動(已刪鍵者不登錄、同期新鍵一併登錄); `test/api-sourceip.test.mjs` IP-A-004(經真後端與真計時器, `minForIpCallApi: 0.1`〔6 秒〕: 窗口過後被刪之 `ips` 列不復活)、IP-A-005.
+- **測試**: `test/unit-countKeys.test.mjs`(CNT-001～014、SITE-CNT-001 共 15 案; CNT-012 查無之帳號不建鍵而鍵為使用者主鍵、CNT-014 封鎖中之帳號不論密碼對錯皆不計次、CNT-013 權杖以列主鍵計次而封鎖判定不變〔2026-12-23, 規則 6; 路由端見 `api-routeguard` RG-05〕; 真實 `procProtect` 工廠 + 攔得之計時器回呼 + `withFakeClock` + `getKpKeyCounts`): CNT-001 權杖、CNT-002 IP 窗口過後鍵退場; CNT-003 同鍵新舊混合只留窗內; CNT-004 窗內全有者不動; CNT-005 原型鍵名與 `length` / `count` / 含 `.` 之鍵可退場; CNT-006 300 組互異權杖 / IP 過期後全數退場; CNT-007 identity 守門(計時器停在封鎖寫入時容器被換掉, 新紀錄不被舊陣列覆蓋); CNT-008 帳號容器鍵退場、成功登入即刪鍵、行為不變; CNT-009 容器被換掉後不以舊快照封鎖; CNT-010 窗口起點邊界(三容器恰在起點保留、早 1 ms 剔除); CNT-011 偵測新 IP 於讀取清單等待期間之鍵變動(已刪鍵者不登錄、同期新鍵一併登錄); `test/api-sourceip.test.mjs` IP-A-004(經真後端與真計時器, `minForIpCallApi: 0.1`〔6 秒〕: 窗口過後被刪之 `ips` 列不復活)、IP-A-005.
 - **修前紅 / 變異**: 修前紅同 R-IP-01(CNT-001～011 與 SITE-CNT-001 於 HEAD 全數失敗). 變異(同上 23 項全數轉紅): M8 `pruneKpKey` 不刪空鍵 → CNT-001 / 002 / 003 / 005 / 006 / 008 / 010 + IP-A-004; M9 移除 identity 守門 → CNT-007 / CNT-009; M9b 不符時仍回舊紀錄供封鎖 → CNT-009; M10 / M11 `ipCallApi` / `tokenCallApi` 改回直接賦值 → CNT-002 / 003 / 005 / 006 / 007 / 010 與 CNT-001 / 003 / 005 / 006 / 010 + SITE-CNT-001; M12 偵測改回讀取前取鍵 → CNT-011; M13 成功登入改回置空陣列 → CNT-008; M14 窗口起點 `>=` 改 `>` → CNT-010; M15 帳號剪枝計時器停擺 → CNT-008 / SITE-CNT-001.
 - **外審採納(sol / minimax)**: 舊快照不得作為封鎖依據(規則 2, CNT-009)、偵測取鍵時點(規則 4, CNT-011)、成功登入刪鍵(規則 3)、鍵數觀察改用 `getKpKeyCounts`(取代「`getInforsBy*` 連呼是否同一陣列」之判準, 該判準依賴實作細節且觀察不到帳號容器)、窗口起點邊界案. 不採: 權杖容器補 clean 端點(C8, 另案).
 
